@@ -13,6 +13,7 @@ add_executable(FigtherJetSym
     src/sim/FlightSim.hpp
     src/sim/FlightSim.cpp
     src/sim/AtmosphereISA.hpp
+    src/sim/AeroAngles.hpp
 )
 
 target_include_directories(FigtherJetSym PRIVATE

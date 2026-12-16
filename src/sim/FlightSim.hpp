@@ -1,13 +1,21 @@
 #pragma once
 
 #include "AtmosphereISA.hpp"
-#include "../core/MathBase.hpp"
+#include "AeroAngles.hpp"
+#include "../math/MathBase.hpp"
 
 struct AircraftParams
 {
     double massKg = 14000.0;
+    double wingAreaM2 = 38.0;
     double maxThrustN = 110000.0;
     double gravityMps2 = 9.80665;
+
+    double cl0 = 0.02;
+    double clAlpha = 3.8;
+    double alphaStallRad = 0.32;
+    double cd0 = 0.022;
+    double inducedDragK = 0.08;
 };
 
 struct AircraftState
@@ -25,6 +33,11 @@ struct AircraftState
     double verticalSpeed = 0.0;
     double mach = 0.0;
     double dynamicPressure = 0.0;
+    double liftForceN = 0.0;
+    double dragForceN = 0.0;
+    bool stalled = false;
+
+    AeroAngles aero{};
     AtmosphereData atm{};
 };
 
@@ -37,15 +50,27 @@ private:
         Vec3 vel;
     };
 
-    struct TransDeriv{
+    struct TransDeriv
+    {
         Vec3 dPos;
         Vec3 dVel;
+    };
+
+    struct AeroForcesWorld
+    {
+        Vec3 liftForce{0.0, 0.0, 0.0};
+        Vec3 dragForce{0.0, 0.0, 0.0};
+        double liftMagN = 0.0;
+        double dragMagN = 0.0;
+        bool stalled = false;
+        AeroAngles angles{};
     };
 
     AircraftParams params{};
     AircraftState state{};
 
     void UpdateOrientationFromCmd();
+    AeroForcesWorld ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const;
     TransDeriv ComputeDerivatives(double t, const TransState& s) const;
     void SyncDerivedTelemetry();
 
