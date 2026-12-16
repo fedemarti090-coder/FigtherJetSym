@@ -1,20 +1,17 @@
 #include "sim/FlightSim.hpp"
-#include <cmath>
 #include <algorithm>
-
-namespace
-{
-    constexpr double G_STANDARD = 9.80665;
-} // namespace
+#include <cmath>
 
 void FlightSim::Reset()
 {
     params = AircraftParams{};
     state = AircraftState{};
-    state.altitude = 1500.0;
-    state.speed = 130.0;
-    state.pitchRad = 0.0;
+    state.position = Vec3{0.0, 1500.0, 0.0};
+    state.velocity = Vec3{130.0, 0.0, 0.0};
     state.throttle = 0.70;
+    state.pitchCmdRad = 0.0;
+    state.yawCmdRad = 0.0;
+    UpdateOrientationFromCmd();
     SyncDerivedTelemetry();
 }
 
@@ -23,75 +20,85 @@ void FlightSim::SetThrottle(double value)
     state.throttle = std::clamp(value, 0.0, 1.0);
 }
 
-void FlightSim::SetPitchRad(double rad)
+void FlightSim::SetPitchCmdRad(double rad)
 {
-    state.pitchRad = std::clamp(rad, -0.6, 0.6);
+    state.pitchCmdRad = std::clamp(rad, -0.75, 0.75);
+    UpdateOrientationFromCmd();
 }
 
-FlightSim::KinDeriv FlightSim::ComputeDerivatives(double t, const FlightSim::KinState &s) const
+void FlightSim::SetYawCmdRad(double rad)
 {
-    double safeAlt = std::max(0.0, s.altitude);
-    double safeSpeed = std::max(0.0, s.speed);
+    state.yawCmdRad = std::clamp(rad, -1.5, 1.5);
+    UpdateOrientationFromCmd();
+}
 
-    AtmosphereData atm = AtmosphereISA::Evaluate(safeAlt);
-    double q = 0.5 * atm.densityKgM3 * safeSpeed * safeSpeed;
+void FlightSim::UpdateOrientationFromCmd()
+{
+    Quat qYaw = Quat::fromAxisAngle(Vec3{0.0, 1.0, 0.0}, state.yawCmdRad);
+    Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, state.pitchCmdRad);
+    state.orientation = (qYaw * qPitch).normal();
+}
 
-    /* Modello longitudinale iniziale semplificato per testare RK4 + ISA */
-    double thrust = state.throttle * params.maxThrustN;
-    double drag = q * params.wingAreaM2 * params.baseCd0;
-    double lift = q * params.wingAreaM2 * (params.clSlope * state.pitchRad);
+FlightSim::TransDeriv FlightSim::ComputeDerivatives(double /*t*/, const TransState& s) const
+{
+    Vec3 noseDirWorld = state.orientation.rotate(Vec3{1.0, 0.0, 0.0}).normal();
+    double thrustMag = state.throttle * params.maxThrustN;
 
-    double sinPitch = std::sin(state.pitchRad);
-    double cosPitch = std::cos(state.pitchRad);
+    Vec3 thrustForce = noseDirWorld * thrustMag;
+    Vec3 gravityForce{0.0, -params.massKg * params.gravityMps2, 0.0};
+    Vec3 totalForce = thrustForce + gravityForce;
 
-    double accelAlongPath = (thrust * cosPitch - drag - params.massKg * G_STANDARD * sinPitch) / params.massKg;
-    double accelNormal = (lift + thrust * sinPitch - params.massKg * G_STANDARD * cosPitch) / params.massKg;
-
-    KinDeriv deriv{};
-    deriv.dSpeed = accelAlongPath;
-    deriv.dAltitude = safeSpeed * sinPitch + accelNormal * 0.05 * cosPitch;
+    TransDeriv deriv{};
+    deriv.dPos = s.vel;
+    deriv.dVel = totalForce / params.massKg;
     return deriv;
 }
 
 void FlightSim::SyncDerivedTelemetry()
 {
+    state.altitude = std::max(0.0, state.position.y);
+    state.speed = state.velocity.norma();
+    state.verticalSpeed = state.velocity.y;
     state.atm = AtmosphereISA::Evaluate(state.altitude);
     state.dynamicPressure = 0.5 * state.atm.densityKgM3 * state.speed * state.speed;
     state.mach = (state.atm.speedOfSound > 1e-6) ? (state.speed / state.atm.speedOfSound) : 0.0;
-    state.verticalSpeed = state.speed * std::sin(state.pitchRad);
 }
 
 void FlightSim::Step(double fixedDt)
 {
-    KinState y0{state.altitude, state.speed};
+    TransState y0{state.position, state.velocity};
 
-    KinDeriv k1 = ComputeDerivatives(state.simTime, y0);
+    TransDeriv k1 = ComputeDerivatives(state.simTime, y0);
 
-    KinState y2{
-        y0.altitude + 0.5 * fixedDt * k1.dAltitude,
-        y0.speed + 0.5 * fixedDt * k1.dSpeed};
-    KinDeriv k2 = ComputeDerivatives(state.simTime + 0.5 * fixedDt, y2);
+    TransState y2{
+        y0.pos + 0.5 * fixedDt * k1.dPos,
+        y0.vel + 0.5 * fixedDt * k1.dVel
+    };
+    TransDeriv k2 = ComputeDerivatives(state.simTime + 0.5 * fixedDt, y2);
 
-    KinState y3{
-        y0.altitude + 0.5 * fixedDt * k2.dAltitude,
-        y0.speed + 0.5 * fixedDt * k2.dSpeed};
-    KinDeriv k3 = ComputeDerivatives(state.simTime + 0.5 * fixedDt, y3);
+    TransState y3{
+        y0.pos + 0.5 * fixedDt * k2.dPos,
+        y0.vel + 0.5 * fixedDt * k2.dVel
+    };
+    TransDeriv k3 = ComputeDerivatives(state.simTime + 0.5 * fixedDt, y3);
 
-    KinState y4{
-        y0.altitude + fixedDt * k3.dAltitude,
-        y0.speed + fixedDt * k3.dSpeed};
-    KinDeriv k4 = ComputeDerivatives(state.simTime + fixedDt, y4);
+    TransState y4{
+        y0.pos + fixedDt * k3.dPos,
+        y0.vel + fixedDt * k3.dVel
+    };
+    TransDeriv k4 = ComputeDerivatives(state.simTime + fixedDt, y4);
 
-    state.altitude += (fixedDt / 6.0) * (k1.dAltitude + 2.0 * k2.dAltitude + 2.0 * k3.dAltitude + k4.dAltitude);
-    state.speed += (fixedDt / 6.0) * (k1.dSpeed + 2.0 * k2.dSpeed + 2.0 * k3.dSpeed + k4.dSpeed);
+    state.position += (fixedDt / 6.0) * (k1.dPos + 2.0 * k2.dPos + 2.0 * k3.dPos + k4.dPos);
+    state.velocity += (fixedDt / 6.0) * (k1.dVel + 2.0 * k2.dVel + 2.0 * k3.dVel + k4.dVel);
+    state.orientation = state.orientation.normal();
 
-    if (state.speed < 0.0)
+    if (state.position.y < 0.0)
     {
-        state.speed = 0.0;
-    }
-    if (state.altitude < 0.0)
-    {
-        state.altitude = 0.0;
+        state.position.y = 0.0;
+        if (state.velocity.y < 0.0)
+        {
+            state.velocity.y = 0.0;
+        }
     }
 
     state.simTime += fixedDt;

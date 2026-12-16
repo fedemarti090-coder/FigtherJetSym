@@ -1,11 +1,17 @@
-#include <iostream>
-#include <iomanip>
-#include <chrono>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
 
 #include "platform/Win32Window.hpp"
 #include "renderer/VulkanRenderer.hpp"
 #include "sim/FlightSim.hpp"
+
+namespace
+{
+    constexpr double PI_VAL = 3.14159265358979323846;
+}
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow)
 {
@@ -13,7 +19,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     (void)pCmdLine;
 
     Win32Window window(1280, 720);
-    if (!window.Create(hInstance, nCmdShow, L"FigtherJetSym - Debug ISA + RK4"))
+    if (!window.Create(hInstance, nCmdShow, L"FigtherJetSym - Debug 3-DOF + ISA + RK4"))
     {
         std::cerr << "[ERR] Creazione finestra Win32 fallita\n";
         return -1;
@@ -28,7 +34,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             static_cast<uint32_t>(window.GetWidth()),
             static_cast<uint32_t>(window.GetHeight()));
     }
-    catch (const std::exception& e)
+    catch (const std::exception &e)
     {
         std::cerr << "[ERR] Vulkan init: " << e.what() << "\n";
         MessageBoxA(window.GetHandle(), e.what(), "Errore Critico Vulkan", MB_OK | MB_ICONERROR);
@@ -46,10 +52,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     auto previousTime = Clock::now();
     double accumulator = 0.0;
     double telemetryTimer = 0.0;
-    double currentThrottle = sim.GetState().throttle;
-    double currentPitch = sim.GetState().pitchRad;
 
-    std::cout << "[INFO] Comandi debug: W/S = manetta, Su/Giu = beccheggio, R = reset\n";
+    double currentThrottle = sim.GetState().throttle;
+    double currentPitch = sim.GetState().pitchCmdRad;
+    double currentYaw = sim.GetState().yawCmdRad;
+    bool prevResetDown = false;
+
+    std::cout << "[INFO] Comandi 3-DOF: W/S = manetta, Su/Giu = pitch, A/D = yaw, R = reset\n";
 
     while (!window.ShouldClose())
     {
@@ -64,7 +73,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         previousTime = currentTime;
         frameDt = std::min(frameDt, MAX_FRAME_DT);
 
-        /* Input di test solo quando la finestra e' in primo piano */
         if (GetForegroundWindow() == window.GetHandle())
         {
             if (GetAsyncKeyState('W') & 0x8000)
@@ -77,23 +85,37 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             }
             if (GetAsyncKeyState(VK_UP) & 0x8000)
             {
-                currentPitch = std::min(0.45, currentPitch + 0.35 * frameDt);
+                currentPitch = std::min(0.75, currentPitch + 0.45 * frameDt);
             }
             if (GetAsyncKeyState(VK_DOWN) & 0x8000)
             {
-                currentPitch = std::max(-0.45, currentPitch - 0.35 * frameDt);
+                currentPitch = std::max(-0.75, currentPitch - 0.45 * frameDt);
             }
-            if (GetAsyncKeyState('R') & 0x8000)
+            if (GetAsyncKeyState('A') & 0x8000)
+            {
+                currentYaw = std::min(1.5, currentYaw + 0.65 * frameDt);
+            }
+            if (GetAsyncKeyState('D') & 0x8000)
+            {
+                currentYaw = std::max(-1.5, currentYaw - 0.65 * frameDt);
+            }
+
+            bool resetDown = (GetAsyncKeyState('R') & 0x8000) != 0;
+            if (resetDown && !prevResetDown)
             {
                 sim.Reset();
                 currentThrottle = sim.GetState().throttle;
-                currentPitch = sim.GetState().pitchRad;
+                currentPitch = sim.GetState().pitchCmdRad;
+                currentYaw = sim.GetState().yawCmdRad;
+                accumulator = 0.0;
                 std::cout << "[DEBUG] Simulazione resettata\n";
             }
+            prevResetDown = resetDown;
         }
 
         sim.SetThrottle(currentThrottle);
-        sim.SetPitchRad(currentPitch);
+        sim.SetPitchCmdRad(currentPitch);
+        sim.SetYawCmdRad(currentYaw);
 
         accumulator += frameDt;
         while (accumulator >= FIXED_DT)
@@ -106,17 +128,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         if (telemetryTimer >= TELEMETRY_INTERVAL)
         {
             telemetryTimer = 0.0;
-            const AircraftState& st = sim.GetState();
-            std::cout << std::fixed << std::setprecision(2)
+            const AircraftState &st = sim.GetState();
+            std::cout << std::fixed << std::setprecision(1)
                       << "t=" << st.simTime << "s | "
-                      << "h=" << st.altitude << "m | "
+                      << "pos=(" << st.position.x << "," << st.position.y << "," << st.position.z << ") | "
+                      << "vel=(" << st.velocity.x << "," << st.velocity.y << "," << st.velocity.z << ") | "
                       << "v=" << st.speed << "m/s | "
+                      << std::setprecision(2)
                       << "M=" << st.mach << " | "
-                      << "rho=" << std::setprecision(4) << st.atm.densityKgM3 << " | "
-                      << std::setprecision(1)
-                      << "T=" << st.atm.temperatureK << "K | "
-                      << "thr=" << std::setprecision(2) << st.throttle << " | "
-                      << "pitch=" << (st.pitchRad * 180.0 / 3.14159265) << "deg\n";
+                      << "thr=" << st.throttle << " | "
+                      << "p=" << (st.pitchCmdRad * 180.0 / PI_VAL) << "deg | "
+                      << "y=" << (st.yawCmdRad * 180.0 / PI_VAL) << "deg\n";
         }
 
         if (!window.IsMinimized())
@@ -129,7 +151,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                 window.ResetResizedFlag();
             }
 
-            /* Cambia leggermente tono del clear in base alla quota normalizzata (0..20km) */
             float altFactor = static_cast<float>(std::clamp(sim.GetState().altitude / 20000.0, 0.0, 1.0));
             float r = 0.06f * (1.0f - altFactor) + 0.01f * altFactor;
             float g = 0.14f * (1.0f - altFactor) + 0.03f * altFactor;
