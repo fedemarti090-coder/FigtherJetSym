@@ -18,7 +18,11 @@ struct AircraftParams
     double inducedDragK = 0.08;
     double cyBeta = -0.8;
     double attitudeResponseRate = 4.0;
-    double velocityAlignmentRateRadS = 0.35;
+    double pitchLevelRate = 1.2;
+    double rollResponseRate = 5.0;
+    double maxPitchRateRadS = 1.0;
+    double maxYawRateRadS = 1.0;
+    double maxBankRad = 0.8;
 };
 
 struct AircraftState
@@ -76,8 +80,11 @@ private:
     AircraftState state{};
     double actualPitchRateRadS = 0.0;
     double actualYawRateRadS = 0.0;
+    double actualPitchRad = 0.0;
+    double actualYawRad = 0.0;
+    double actualRollRad = 0.0;
 
-    void AdvanceOrientation(double dt, const Vec3& velocity);
+    void AdvanceOrientation(double dt);
     AeroForcesWorld ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const;
     TransDeriv ComputeDerivatives(double t, const TransState& s) const;
     void SyncDerivedTelemetry();

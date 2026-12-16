@@ -1001,17 +1001,17 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
             debugMvp.data());
 
         VkDeviceSize offset = 0;
-        if (drawLines)
-        {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linePipeline);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffer, &offset);
-            vkCmdDraw(cmd, activeDebugLineVertexCount, 1, 0, 0);
-        }
         if (drawMesh)
         {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeline);
             vkCmdBindVertexBuffers(cmd, 0, 1, &debugMeshBuffer, &offset);
             vkCmdDraw(cmd, activeDebugMeshVertexCount, 1, 0, 0);
+        }
+        if (drawLines)
+        {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linePipeline);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffer, &offset);
+            vkCmdDraw(cmd, activeDebugLineVertexCount, 1, 0, 0);
         }
     }
 

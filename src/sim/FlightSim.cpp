@@ -18,6 +18,9 @@ void FlightSim::Reset()
     state.yawRateCmdRadS = 0.0;
     actualPitchRateRadS = 0.0;
     actualYawRateRadS = 0.0;
+    actualPitchRad = 0.0;
+    actualYawRad = 0.0;
+    actualRollRad = 0.0;
     state.orientation = Quat{};
     SyncDerivedTelemetry();
 }
@@ -29,46 +32,45 @@ void FlightSim::SetThrottle(double value)
 
 void FlightSim::SetPitchRateCmdRadS(double radPerSecond)
 {
-    state.pitchRateCmdRadS = std::clamp(radPerSecond, -0.75, 0.75);
+    state.pitchRateCmdRadS = std::clamp(
+        radPerSecond,
+        -params.maxPitchRateRadS,
+        params.maxPitchRateRadS);
 }
 
 void FlightSim::SetYawRateCmdRadS(double radPerSecond)
 {
-    state.yawRateCmdRadS = std::clamp(radPerSecond, -1.5, 1.5);
+    state.yawRateCmdRadS = std::clamp(
+        radPerSecond,
+        -params.maxYawRateRadS,
+        params.maxYawRateRadS);
 }
 
-void FlightSim::AdvanceOrientation(double dt, const Vec3& velocity)
+void FlightSim::AdvanceOrientation(double dt)
 {
     double response = 1.0 - std::exp(-params.attitudeResponseRate * dt);
     actualPitchRateRadS += (state.pitchRateCmdRadS - actualPitchRateRadS) * response;
     actualYawRateRadS += (state.yawRateCmdRadS - actualYawRateRadS) * response;
 
-    Quat qYaw = Quat::fromAxisAngle(Vec3{0.0, 1.0, 0.0}, actualYawRateRadS * dt);
-    Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, actualPitchRateRadS * dt);
-    state.orientation = (qYaw * state.orientation * qPitch).normal();
+    actualPitchRad += actualPitchRateRadS * dt;
+    actualYawRad = std::remainder(
+        actualYawRad + actualYawRateRadS * dt,
+        2.0 * PI_CONST);
 
-    bool controlsNeutral =
-        std::abs(state.pitchRateCmdRadS) < 1e-6 &&
-        std::abs(state.yawRateCmdRadS) < 1e-6;
-    bool rotationSettled =
-        std::abs(actualPitchRateRadS) < 0.1 &&
-        std::abs(actualYawRateRadS) < 0.1;
-    if (controlsNeutral && rotationSettled && velocity.lengthSq() > 1.0)
+    if (std::abs(state.pitchRateCmdRadS) < 1e-6)
     {
-        Vec3 velocityBody = state.orientation.conjugate().rotate(velocity).normal();
-        Vec3 noseBody{1.0, 0.0, 0.0};
-        Vec3 correctionAxis = cross(noseBody, velocityBody);
-        double sinAngle = correctionAxis.norma();
-        double cosAngle = std::clamp(dot(noseBody, velocityBody), -1.0, 1.0);
-        if (sinAngle > 1e-8)
-        {
-            double correctionAngle = std::min(
-                std::atan2(sinAngle, cosAngle),
-                params.velocityAlignmentRateRadS * dt);
-            Quat correction = Quat::fromAxisAngle(correctionAxis, correctionAngle);
-            state.orientation = (state.orientation * correction).normal();
-        }
+        actualPitchRad *= std::max(0.0, 1.0 - params.pitchLevelRate * dt);
     }
+
+    double yawInput = state.yawRateCmdRadS / params.maxYawRateRadS;
+    double targetRoll = -std::clamp(yawInput, -1.0, 1.0) * params.maxBankRad;
+    double rollBlend = std::min(1.0, params.rollResponseRate * dt);
+    actualRollRad += (targetRoll - actualRollRad) * rollBlend;
+
+    Quat qYaw = Quat::fromAxisAngle(Vec3{0.0, 1.0, 0.0}, actualYawRad);
+    Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, actualPitchRad);
+    Quat qRoll = Quat::fromAxisAngle(Vec3{1.0, 0.0, 0.0}, actualRollRad);
+    state.orientation = (qYaw * qPitch * qRoll).normal();
 }
 
 FlightSim::AeroForcesWorld FlightSim::ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const
@@ -177,7 +179,7 @@ void FlightSim::SyncDerivedTelemetry()
 
 void FlightSim::Step(double fixedDt)
 {
-    AdvanceOrientation(fixedDt, state.velocity);
+    AdvanceOrientation(fixedDt);
 
     TransState y0{state.position, state.velocity};
 

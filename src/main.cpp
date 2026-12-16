@@ -15,16 +15,6 @@ namespace
 {
     constexpr double PI_VAL = 3.14159265358979323846;
 
-    double CenterCommand(double value, double rate, double dt)
-    {
-        double step = rate * dt;
-        if (std::abs(value) <= step)
-        {
-            return 0.0;
-        }
-        return value - std::copysign(step, value);
-    }
-
     void BuildDebugScene(
         const AircraftState &st,
         double aspect,
@@ -78,6 +68,40 @@ namespace
         Mat4 view = LookAtRH(eye, target, Vec3{0.0, 1.0, 0.0});
         Mat4 proj = PerspectiveVulkanRH(PI_VAL / 3.0, std::max(0.1, aspect), 0.5, 25000.0);
         outMvp = (proj * view).toFloatArray();
+
+        Vec3 cameraForward = (target - eye).normal();
+        Vec3 cameraRight = cross(cameraForward, Vec3{0.0, 1.0, 0.0}).normal();
+        Vec3 cameraUp = cross(cameraRight, cameraForward).normal();
+        constexpr double crosshairDistance = 60.0;
+        Vec3 crosshairCenter =
+            eye + cameraForward * crosshairDistance +
+            cameraUp * (0.5 * crosshairDistance * std::tan(PI_VAL / 6.0));
+        constexpr double crosshairHalfSize = 1.0;
+        constexpr double crosshairGap = 0.25;
+        const std::array<float, 3> crosshairColor{0.25f, 0.95f, 0.85f};
+
+        auto addCrosshairLine = [&](const Vec3 &a, const Vec3 &b)
+        {
+            outVerts.push_back({
+                {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z)},
+                {crosshairColor[0], crosshairColor[1], crosshairColor[2]}});
+            outVerts.push_back({
+                {static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z)},
+                {crosshairColor[0], crosshairColor[1], crosshairColor[2]}});
+        };
+
+        addCrosshairLine(
+            crosshairCenter - cameraRight * crosshairHalfSize,
+            crosshairCenter - cameraRight * crosshairGap);
+        addCrosshairLine(
+            crosshairCenter + cameraRight * crosshairGap,
+            crosshairCenter + cameraRight * crosshairHalfSize);
+        addCrosshairLine(
+            crosshairCenter - cameraUp * crosshairHalfSize,
+            crosshairCenter - cameraUp * crosshairGap);
+        addCrosshairLine(
+            crosshairCenter + cameraUp * crosshairGap,
+            crosshairCenter + cameraUp * crosshairHalfSize);
     }
 
     void BuildJetMesh(const AircraftState &st, std::vector<DebugLineVertex> &outVerts)
@@ -267,9 +291,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     double telemetryTimer = 0.0;
 
     double currentThrottle = sim.GetState().throttle;
-    double currentPitchRate = sim.GetState().pitchRateCmdRadS;
-    double currentYawRate = sim.GetState().yawRateCmdRadS;
+    double currentPitchRate = 0.0;
+    double currentYawRate = 0.0;
     bool prevResetDown = false;
+    bool mouseControlActive = false;
+    bool hasMouseSample = false;
+    POINT previousMousePosition{};
 
     std::vector<DebugLineVertex> debugVerts;
     std::vector<DebugLineVertex> meshVerts;
@@ -277,7 +304,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     debugVerts.reserve(512);
     meshVerts.reserve(300);
 
-    std::cout << "[INFO] Comandi 3-DOF: W/S = manetta, Su/Giu = rateo pitch, A/D = rateo yaw, R = reset\n";
+    std::cout << "[INFO] Mouse: mirino neutro al centro, 25% dall'alto; W/S = manetta, R = reset\n";
 
     while (!window.ShouldClose())
     {
@@ -302,34 +329,60 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             {
                 currentThrottle = std::max(0.0, currentThrottle - 0.5 * frameDt);
             }
-            bool pitchUp = (GetAsyncKeyState(VK_UP) & 0x8000) != 0;
-            bool pitchDown = (GetAsyncKeyState(VK_DOWN) & 0x8000) != 0;
-            if (pitchUp)
-            {
-                currentPitchRate = std::min(0.75, currentPitchRate + 0.45 * frameDt);
-            }
-            if (pitchDown)
-            {
-                currentPitchRate = std::max(-0.75, currentPitchRate - 0.45 * frameDt);
-            }
-            if (!pitchUp && !pitchDown)
-            {
-                currentPitchRate = CenterCommand(currentPitchRate, 0.8, frameDt);
-            }
 
-            bool yawLeft = (GetAsyncKeyState('A') & 0x8000) != 0;
-            bool yawRight = (GetAsyncKeyState('D') & 0x8000) != 0;
-            if (yawLeft)
+            currentPitchRate = 0.0;
+            currentYawRate = 0.0;
+            int clientWidth = window.GetWidth();
+            int clientHeight = window.GetHeight();
+            if (clientWidth > 0 && clientHeight > 0)
             {
-                currentYawRate = std::min(1.5, currentYawRate + 0.65 * frameDt);
-            }
-            if (yawRight)
-            {
-                currentYawRate = std::max(-1.5, currentYawRate - 0.65 * frameDt);
-            }
-            if (!yawLeft && !yawRight)
-            {
-                currentYawRate = CenterCommand(currentYawRate, 1.0, frameDt);
+                POINT mousePosition{};
+                if (!GetCursorPos(&mousePosition) || !ScreenToClient(window.GetHandle(), &mousePosition))
+                {
+                    std::cerr << "[ERR] Impossibile leggere la posizione del mouse nella finestra.\n";
+                    return -1;
+                }
+
+                bool insideClient =
+                    mousePosition.x >= 0 && mousePosition.x < clientWidth &&
+                    mousePosition.y >= 0 && mousePosition.y < clientHeight;
+                bool mouseMoved = hasMouseSample &&
+                    (mousePosition.x != previousMousePosition.x ||
+                     mousePosition.y != previousMousePosition.y);
+                if (insideClient && mouseMoved)
+                {
+                    mouseControlActive = true;
+                }
+
+                if (insideClient && mouseControlActive)
+                {
+                    double centerX = static_cast<double>(clientWidth) * 0.5;
+                    double centerY = static_cast<double>(clientHeight) * 0.25;
+                    double inputX = std::clamp(
+                        (mousePosition.x - centerX) / centerX,
+                        -1.0,
+                        1.0);
+                    double inputY = std::clamp(
+                        -(mousePosition.y - centerY) / (static_cast<double>(clientHeight) * 0.75),
+                        -1.0,
+                        1.0);
+
+                    constexpr double MOUSE_DEADZONE = 0.05;
+                    if (std::abs(inputX) <= MOUSE_DEADZONE)
+                    {
+                        inputX = 0.0;
+                    }
+                    if (std::abs(inputY) <= MOUSE_DEADZONE)
+                    {
+                        inputY = 0.0;
+                    }
+
+                    currentYawRate = -inputX;
+                    currentPitchRate = inputY;
+                }
+
+                previousMousePosition = mousePosition;
+                hasMouseSample = true;
             }
 
             bool resetDown = (GetAsyncKeyState('R') & 0x8000) != 0;
@@ -337,8 +390,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             {
                 sim.Reset();
                 currentThrottle = sim.GetState().throttle;
-                currentPitchRate = sim.GetState().pitchRateCmdRadS;
-                currentYawRate = sim.GetState().yawRateCmdRadS;
+                currentPitchRate = 0.0;
+                currentYawRate = 0.0;
                 accumulator = 0.0;
                 std::cout << "[DEBUG] Simulazione resettata\n";
             }
@@ -346,8 +399,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         }
         else
         {
-            currentPitchRate = CenterCommand(currentPitchRate, 0.8, frameDt);
-            currentYawRate = CenterCommand(currentYawRate, 1.0, frameDt);
+            currentPitchRate = 0.0;
+            currentYawRate = 0.0;
+            hasMouseSample = false;
         }
 
         sim.SetThrottle(currentThrottle);
