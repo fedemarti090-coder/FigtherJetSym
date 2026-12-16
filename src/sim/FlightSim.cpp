@@ -14,9 +14,11 @@ void FlightSim::Reset()
     state.position = Vec3{0.0, 1500.0, 0.0};
     state.velocity = Vec3{130.0, 0.0, 0.0};
     state.throttle = 0.70;
-    state.pitchCmdRad = 0.0;
-    state.yawCmdRad = 0.0;
-    UpdateOrientationFromCmd();
+    state.pitchRateCmdRadS = 0.0;
+    state.yawRateCmdRadS = 0.0;
+    actualPitchRateRadS = 0.0;
+    actualYawRateRadS = 0.0;
+    state.orientation = Quat{};
     SyncDerivedTelemetry();
 }
 
@@ -25,23 +27,48 @@ void FlightSim::SetThrottle(double value)
     state.throttle = std::clamp(value, 0.0, 1.0);
 }
 
-void FlightSim::SetPitchCmdRad(double rad)
+void FlightSim::SetPitchRateCmdRadS(double radPerSecond)
 {
-    state.pitchCmdRad = std::clamp(rad, -0.75, 0.75);
-    UpdateOrientationFromCmd();
+    state.pitchRateCmdRadS = std::clamp(radPerSecond, -0.75, 0.75);
 }
 
-void FlightSim::SetYawCmdRad(double rad)
+void FlightSim::SetYawRateCmdRadS(double radPerSecond)
 {
-    state.yawCmdRad = std::clamp(rad, -1.5, 1.5);
-    UpdateOrientationFromCmd();
+    state.yawRateCmdRadS = std::clamp(radPerSecond, -1.5, 1.5);
 }
 
-void FlightSim::UpdateOrientationFromCmd()
+void FlightSim::AdvanceOrientation(double dt, const Vec3& velocity)
 {
-    Quat qYaw = Quat::fromAxisAngle(Vec3{0.0, 1.0, 0.0}, state.yawCmdRad);
-    Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, state.pitchCmdRad);
-    state.orientation = (qYaw * qPitch).normal();
+    double response = 1.0 - std::exp(-params.attitudeResponseRate * dt);
+    actualPitchRateRadS += (state.pitchRateCmdRadS - actualPitchRateRadS) * response;
+    actualYawRateRadS += (state.yawRateCmdRadS - actualYawRateRadS) * response;
+
+    Quat qYaw = Quat::fromAxisAngle(Vec3{0.0, 1.0, 0.0}, actualYawRateRadS * dt);
+    Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, actualPitchRateRadS * dt);
+    state.orientation = (qYaw * state.orientation * qPitch).normal();
+
+    bool controlsNeutral =
+        std::abs(state.pitchRateCmdRadS) < 1e-6 &&
+        std::abs(state.yawRateCmdRadS) < 1e-6;
+    bool rotationSettled =
+        std::abs(actualPitchRateRadS) < 0.1 &&
+        std::abs(actualYawRateRadS) < 0.1;
+    if (controlsNeutral && rotationSettled && velocity.lengthSq() > 1.0)
+    {
+        Vec3 velocityBody = state.orientation.conjugate().rotate(velocity).normal();
+        Vec3 noseBody{1.0, 0.0, 0.0};
+        Vec3 correctionAxis = cross(noseBody, velocityBody);
+        double sinAngle = correctionAxis.norma();
+        double cosAngle = std::clamp(dot(noseBody, velocityBody), -1.0, 1.0);
+        if (sinAngle > 1e-8)
+        {
+            double correctionAngle = std::min(
+                std::atan2(sinAngle, cosAngle),
+                params.velocityAlignmentRateRadS * dt);
+            Quat correction = Quat::fromAxisAngle(correctionAxis, correctionAngle);
+            state.orientation = (state.orientation * correction).normal();
+        }
+    }
 }
 
 FlightSim::AeroForcesWorld FlightSim::ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const
@@ -95,6 +122,15 @@ FlightSim::AeroForcesWorld FlightSim::ComputeAeroForces(const Vec3& velWorld, do
         liftDir = Vec3{0.0, 1.0, 0.0};
     }
 
+    Vec3 rightDir = state.orientation.normal().rotate(Vec3{0.0, 0.0, 1.0}).normal();
+    Vec3 sideDir = rightDir - vDir * dot(rightDir, vDir);
+    if (sideDir.lengthSq() > 1e-8)
+    {
+        sideDir = sideDir.normal();
+        out.sideForceN = q * params.wingAreaM2 * params.cyBeta * out.angles.betaRad;
+        out.sideForce = sideDir * out.sideForceN;
+    }
+
     out.liftMagN = liftMag;
     out.dragMagN = dragMag;
     out.liftForce = liftDir * liftMag;
@@ -114,7 +150,7 @@ FlightSim::TransDeriv FlightSim::ComputeDerivatives(double /*t*/, const TransSta
     Vec3 thrustForce = noseDirWorld * thrustMag;
 
     Vec3 gravityForce{0.0, -params.massKg * params.gravityMps2, 0.0};
-    Vec3 totalForce = thrustForce + aero.liftForce + aero.dragForce + gravityForce;
+    Vec3 totalForce = thrustForce + aero.liftForce + aero.dragForce + aero.sideForce + gravityForce;
 
     TransDeriv deriv{};
     deriv.dPos = s.vel;
@@ -135,11 +171,14 @@ void FlightSim::SyncDerivedTelemetry()
     state.aero = aero.angles;
     state.liftForceN = aero.liftMagN;
     state.dragForceN = aero.dragMagN;
+    state.sideForceN = aero.sideForceN;
     state.stalled = aero.stalled;
 }
 
 void FlightSim::Step(double fixedDt)
 {
+    AdvanceOrientation(fixedDt, state.velocity);
+
     TransState y0{state.position, state.velocity};
 
     TransDeriv k1 = ComputeDerivatives(state.simTime, y0);

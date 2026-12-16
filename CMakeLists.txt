@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(FigtherJetSym
     src/main.cpp
+    src/math/MathBase.hpp
     src/platform/Win32Window.hpp
     src/platform/Win32Window.cpp
     src/renderer/VulkanRenderer.hpp
@@ -14,6 +15,17 @@ add_executable(FigtherJetSym
     src/sim/FlightSim.cpp
     src/sim/AtmosphereISA.hpp
     src/sim/AeroAngles.hpp
+)
+
+add_custom_command(TARGET FigtherJetSym POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/shaders/build/debug_line.vert.spv"
+        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build/debug_line.vert.spv"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/shaders/build/debug_line.frag.spv"
+        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build/debug_line.frag.spv"
 )
 
 target_include_directories(FigtherJetSym PRIVATE

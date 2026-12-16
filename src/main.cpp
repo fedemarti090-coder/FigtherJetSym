@@ -15,6 +15,16 @@ namespace
 {
     constexpr double PI_VAL = 3.14159265358979323846;
 
+    double CenterCommand(double value, double rate, double dt)
+    {
+        double step = rate * dt;
+        if (std::abs(value) <= step)
+        {
+            return 0.0;
+        }
+        return value - std::copysign(step, value);
+    }
+
     void BuildDebugScene(
         const AircraftState &st,
         double aspect,
@@ -51,59 +61,168 @@ namespace
             outVerts.push_back({{xMax, 0.0f, zFixed}, {rCol, gCol, bCol}});
         }
 
-        /* Assi locali del velivolo nel frame mondo */
-        Quat qNorm = st.orientation.normal();
-        Vec3 noseDir = qNorm.rotate(Vec3{1.0, 0.0, 0.0}).normal();
-        Vec3 upDir = qNorm.rotate(Vec3{0.0, 1.0, 0.0}).normal();
-        Vec3 rightDir = qNorm.rotate(Vec3{0.0, 0.0, 1.0}).normal();
-
-        constexpr double axisLen = 30.0;
         Vec3 p0 = st.position;
-        Vec3 pNose = p0 + noseDir * axisLen;
-        Vec3 pUp = p0 + upDir * (axisLen * 0.65);
-        Vec3 pRight = p0 + rightDir * (axisLen * 0.85);
-
-        float fx0 = static_cast<float>(p0.x);
-        float fy0 = static_cast<float>(p0.y);
-        float fz0 = static_cast<float>(p0.z);
-
-        /* Muso (+X) rosso */
-        outVerts.push_back({{fx0, fy0, fz0}, {1.0f, 0.25f, 0.25f}});
-        outVerts.push_back({{static_cast<float>(pNose.x), static_cast<float>(pNose.y), static_cast<float>(pNose.z)}, {1.0f, 0.25f, 0.25f}});
-
-        /* Dorso/Alto (+Y) verde */
-        outVerts.push_back({{fx0, fy0, fz0}, {0.25f, 1.0f, 0.35f}});
-        outVerts.push_back({{static_cast<float>(pUp.x), static_cast<float>(pUp.y), static_cast<float>(pUp.z)}, {0.25f, 1.0f, 0.35f}});
-
-        /* Ala destra (+Z) azzurro */
-        outVerts.push_back({{fx0, fy0, fz0}, {0.30f, 0.70f, 1.0f}});
-        outVerts.push_back({{static_cast<float>(pRight.x), static_cast<float>(pRight.y), static_cast<float>(pRight.z)}, {0.30f, 0.70f, 1.0f}});
-
-        /* Profilo schematico a freccia/ala */
-        Vec3 wingLeft = p0 - noseDir * 14.0 - rightDir * 16.0;
-        Vec3 wingRight = p0 - noseDir * 14.0 + rightDir * 16.0;
-
-        outVerts.push_back({{static_cast<float>(pNose.x), static_cast<float>(pNose.y), static_cast<float>(pNose.z)}, {0.95f, 0.95f, 1.0f}});
-        outVerts.push_back({{static_cast<float>(wingLeft.x), static_cast<float>(wingLeft.y), static_cast<float>(wingLeft.z)}, {0.95f, 0.95f, 1.0f}});
-
-        outVerts.push_back({{static_cast<float>(pNose.x), static_cast<float>(pNose.y), static_cast<float>(pNose.z)}, {0.95f, 0.95f, 1.0f}});
-        outVerts.push_back({{static_cast<float>(wingRight.x), static_cast<float>(wingRight.y), static_cast<float>(wingRight.z)}, {0.95f, 0.95f, 1.0f}});
-
-        outVerts.push_back({{static_cast<float>(wingLeft.x), static_cast<float>(wingLeft.y), static_cast<float>(wingLeft.z)}, {0.95f, 0.95f, 1.0f}});
-        outVerts.push_back({{static_cast<float>(wingRight.x), static_cast<float>(wingRight.y), static_cast<float>(wingRight.z)}, {0.95f, 0.95f, 1.0f}});
-
         /* Vettore velocita' (giallo) */
         Vec3 velEnd = p0 + st.velocity * 0.25;
-        outVerts.push_back({{fx0, fy0, fz0}, {1.0f, 0.90f, 0.20f}});
+        outVerts.push_back({
+            {static_cast<float>(p0.x), static_cast<float>(p0.y), static_cast<float>(p0.z)},
+            {1.0f, 0.90f, 0.20f}});
         outVerts.push_back({{static_cast<float>(velEnd.x), static_cast<float>(velEnd.y), static_cast<float>(velEnd.z)}, {1.0f, 0.90f, 0.20f}});
 
         /* Camera chase dietro e leggermente sopra */
+        Quat qNorm = st.orientation.normal();
+        Vec3 noseDir = qNorm.rotate(Vec3{1.0, 0.0, 0.0}).normal();
         Vec3 eye = p0 - noseDir * 90.0 + Vec3{0.0, 28.0, 0.0};
         Vec3 target = p0 + noseDir * 40.0;
 
         Mat4 view = LookAtRH(eye, target, Vec3{0.0, 1.0, 0.0});
         Mat4 proj = PerspectiveVulkanRH(PI_VAL / 3.0, std::max(0.1, aspect), 0.5, 25000.0);
         outMvp = (proj * view).toFloatArray();
+    }
+
+    void BuildJetMesh(const AircraftState &st, std::vector<DebugLineVertex> &outVerts)
+    {
+        using Color = std::array<float, 3>;
+        struct Triangle
+        {
+            Vec3 a;
+            Vec3 b;
+            Vec3 c;
+            Color color;
+            double depth;
+        };
+
+        const Color bodyTop{0.48f, 0.56f, 0.65f};
+        const Color bodySide{0.31f, 0.39f, 0.48f};
+        const Color bodyBottom{0.16f, 0.21f, 0.28f};
+        const Color wingTop{0.39f, 0.48f, 0.57f};
+        const Color wingBottom{0.22f, 0.28f, 0.35f};
+        const Color finColor{0.34f, 0.43f, 0.52f};
+        const Color canopy{0.08f, 0.48f, 0.62f};
+        const Color exhaust{0.10f, 0.12f, 0.15f};
+
+        const Quat orientation = st.orientation.normal();
+        const Vec3 position = st.position;
+        const Vec3 noseDir = orientation.rotate(Vec3{1.0, 0.0, 0.0}).normal();
+        const Vec3 eye = position - noseDir * 90.0 + Vec3{0.0, 28.0, 0.0};
+        const Vec3 target = position + noseDir * 40.0;
+        const Vec3 cameraForward = (target - eye).normal();
+
+        std::vector<Triangle> triangles;
+        triangles.reserve(96);
+
+        auto addTriangle = [&](const Vec3 &a, const Vec3 &b, const Vec3 &c, const Color &color)
+        {
+            Triangle triangle{
+                position + orientation.rotate(a),
+                position + orientation.rotate(b),
+                position + orientation.rotate(c),
+                color,
+                0.0};
+            Vec3 center = (triangle.a + triangle.b + triangle.c) / 3.0;
+            triangle.depth = dot(center - eye, cameraForward);
+            triangles.push_back(triangle);
+        };
+
+        auto addQuad = [&](const Vec3 &a, const Vec3 &b, const Vec3 &c, const Vec3 &d, const Color &color)
+        {
+            addTriangle(a, b, c, color);
+            addTriangle(a, c, d, color);
+        };
+
+        const Vec3 nose{27.0, 0.0, 0.0};
+        const std::array<std::array<Vec3, 6>, 3> fuselageRings = {{
+            {{{13.0, 1.7, 0.0}, {13.0, 1.0, 1.7}, {13.0, -0.9, 1.7},
+              {13.0, -1.5, 0.0}, {13.0, -0.9, -1.7}, {13.0, 1.0, -1.7}}},
+            {{{-2.0, 2.5, 0.0}, {-2.0, 1.4, 2.6}, {-2.0, -1.2, 2.6},
+              {-2.0, -1.8, 0.0}, {-2.0, -1.2, -2.6}, {-2.0, 1.4, -2.6}}},
+            {{{-18.0, 1.7, 0.0}, {-18.0, 0.9, 1.7}, {-18.0, -0.8, 1.7},
+              {-18.0, -1.2, 0.0}, {-18.0, -0.8, -1.7}, {-18.0, 0.9, -1.7}}}
+        }};
+        const std::array<Color, 6> fuselageColors = {
+            bodyTop, bodySide, bodyBottom, bodyBottom, bodySide, bodyTop};
+
+        for (size_t side = 0; side < fuselageRings[0].size(); ++side)
+        {
+            size_t next = (side + 1) % fuselageRings[0].size();
+            addTriangle(nose, fuselageRings[0][side], fuselageRings[0][next], fuselageColors[side]);
+        }
+
+        for (size_t section = 0; section + 1 < fuselageRings.size(); ++section)
+        {
+            for (size_t side = 0; side < fuselageRings[section].size(); ++side)
+            {
+                size_t next = (side + 1) % fuselageRings[section].size();
+                addQuad(
+                    fuselageRings[section][side],
+                    fuselageRings[section + 1][side],
+                    fuselageRings[section + 1][next],
+                    fuselageRings[section][next],
+                    fuselageColors[side]);
+            }
+        }
+
+        for (double side : {-1.0, 1.0})
+        {
+            addQuad(
+                {8.0, -0.1, side * 2.0}, {-7.0, -0.2, side * 18.0},
+                {-16.0, -0.4, side * 17.0}, {-8.0, -0.1, side * 2.0},
+                wingTop);
+            addQuad(
+                {8.0, -0.1, side * 2.0}, {-8.0, -0.1, side * 2.0},
+                {-16.0, -0.4, side * 17.0}, {-7.0, -0.2, side * 18.0},
+                wingBottom);
+
+            addQuad(
+                {-11.0, 0.5, side * 1.4}, {-16.0, 0.5, side * 7.5},
+                {-20.0, 0.4, side * 7.0}, {-18.0, 0.5, side * 1.4},
+                bodyTop);
+
+            addQuad(
+                {-12.0, 1.2, side * 1.1}, {-18.0, 7.0, side * 2.4},
+                {-21.0, 6.0, side * 2.4}, {-18.0, 1.2, side * 1.1},
+                finColor);
+            addTriangle(
+                {-12.0, 1.2, side * 1.1}, {-21.0, 6.0, side * 2.4},
+                {-21.0, 1.2, side * 1.1}, bodySide);
+        }
+
+        addTriangle({14.0, 1.6, 0.0}, {7.0, 4.0, 0.0}, {0.0, 2.3, 1.4}, canopy);
+        addTriangle({14.0, 1.6, 0.0}, {0.0, 2.3, 1.4}, {1.0, 1.8, 1.5}, canopy);
+        addTriangle({14.0, 1.6, 0.0}, {0.0, 2.3, -1.4}, {7.0, 4.0, 0.0}, canopy);
+        addTriangle({14.0, 1.6, 0.0}, {1.0, 1.8, -1.5}, {0.0, 2.3, -1.4}, canopy);
+
+        for (double side : {-1.0, 1.0})
+        {
+            Vec3 center{-18.5, -0.1, side * 0.9};
+            std::array<Vec3, 6> ring{};
+            for (size_t i = 0; i < ring.size(); ++i)
+            {
+                double angle = 2.0 * PI_VAL * static_cast<double>(i) / static_cast<double>(ring.size());
+                ring[i] = Vec3{-18.5, center.y + 0.45 * std::cos(angle), center.z + 0.45 * std::sin(angle)};
+            }
+            for (size_t i = 0; i < ring.size(); ++i)
+            {
+                addTriangle(center, ring[i], ring[(i + 1) % ring.size()], exhaust);
+            }
+        }
+
+        std::sort(triangles.begin(), triangles.end(), [](const Triangle &a, const Triangle &b)
+        {
+            return a.depth < b.depth;
+        });
+
+        outVerts.clear();
+        outVerts.reserve(triangles.size() * 3);
+        for (const Triangle &triangle : triangles)
+        {
+            for (const Vec3 &vertex : {triangle.a, triangle.b, triangle.c})
+            {
+                outVerts.push_back({
+                    {static_cast<float>(vertex.x), static_cast<float>(vertex.y), static_cast<float>(vertex.z)},
+                    {triangle.color[0], triangle.color[1], triangle.color[2]}});
+            }
+        }
     }
 }
 
@@ -148,15 +267,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     double telemetryTimer = 0.0;
 
     double currentThrottle = sim.GetState().throttle;
-    double currentPitch = sim.GetState().pitchCmdRad;
-    double currentYaw = sim.GetState().yawCmdRad;
+    double currentPitchRate = sim.GetState().pitchRateCmdRadS;
+    double currentYawRate = sim.GetState().yawRateCmdRadS;
     bool prevResetDown = false;
 
     std::vector<DebugLineVertex> debugVerts;
+    std::vector<DebugLineVertex> meshVerts;
     std::array<float, 16> debugMvp{};
-    debugVerts.reserve(256);
+    debugVerts.reserve(512);
+    meshVerts.reserve(300);
 
-    std::cout << "[INFO] Comandi 3-DOF: W/S = manetta, Su/Giu = pitch, A/D = yaw, R = reset\n";
+    std::cout << "[INFO] Comandi 3-DOF: W/S = manetta, Su/Giu = rateo pitch, A/D = rateo yaw, R = reset\n";
 
     while (!window.ShouldClose())
     {
@@ -181,21 +302,34 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             {
                 currentThrottle = std::max(0.0, currentThrottle - 0.5 * frameDt);
             }
-            if (GetAsyncKeyState(VK_UP) & 0x8000)
+            bool pitchUp = (GetAsyncKeyState(VK_UP) & 0x8000) != 0;
+            bool pitchDown = (GetAsyncKeyState(VK_DOWN) & 0x8000) != 0;
+            if (pitchUp)
             {
-                currentPitch = std::min(0.75, currentPitch + 0.45 * frameDt);
+                currentPitchRate = std::min(0.75, currentPitchRate + 0.45 * frameDt);
             }
-            if (GetAsyncKeyState(VK_DOWN) & 0x8000)
+            if (pitchDown)
             {
-                currentPitch = std::max(-0.75, currentPitch - 0.45 * frameDt);
+                currentPitchRate = std::max(-0.75, currentPitchRate - 0.45 * frameDt);
             }
-            if (GetAsyncKeyState('A') & 0x8000)
+            if (!pitchUp && !pitchDown)
             {
-                currentYaw = std::min(1.5, currentYaw + 0.65 * frameDt);
+                currentPitchRate = CenterCommand(currentPitchRate, 0.8, frameDt);
             }
-            if (GetAsyncKeyState('D') & 0x8000)
+
+            bool yawLeft = (GetAsyncKeyState('A') & 0x8000) != 0;
+            bool yawRight = (GetAsyncKeyState('D') & 0x8000) != 0;
+            if (yawLeft)
             {
-                currentYaw = std::max(-1.5, currentYaw - 0.65 * frameDt);
+                currentYawRate = std::min(1.5, currentYawRate + 0.65 * frameDt);
+            }
+            if (yawRight)
+            {
+                currentYawRate = std::max(-1.5, currentYawRate - 0.65 * frameDt);
+            }
+            if (!yawLeft && !yawRight)
+            {
+                currentYawRate = CenterCommand(currentYawRate, 1.0, frameDt);
             }
 
             bool resetDown = (GetAsyncKeyState('R') & 0x8000) != 0;
@@ -203,17 +337,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             {
                 sim.Reset();
                 currentThrottle = sim.GetState().throttle;
-                currentPitch = sim.GetState().pitchCmdRad;
-                currentYaw = sim.GetState().yawCmdRad;
+                currentPitchRate = sim.GetState().pitchRateCmdRadS;
+                currentYawRate = sim.GetState().yawRateCmdRadS;
                 accumulator = 0.0;
                 std::cout << "[DEBUG] Simulazione resettata\n";
             }
             prevResetDown = resetDown;
         }
+        else
+        {
+            currentPitchRate = CenterCommand(currentPitchRate, 0.8, frameDt);
+            currentYawRate = CenterCommand(currentYawRate, 1.0, frameDt);
+        }
 
         sim.SetThrottle(currentThrottle);
-        sim.SetPitchCmdRad(currentPitch);
-        sim.SetYawCmdRad(currentYaw);
+        sim.SetPitchRateCmdRadS(currentPitchRate);
+        sim.SetYawRateCmdRadS(currentYawRate);
 
         accumulator += frameDt;
         while (accumulator >= FIXED_DT)
@@ -235,8 +374,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                       << std::setprecision(2)
                       << "M=" << st.mach << " | "
                       << "thr=" << st.throttle << " | "
-                      << "p=" << (st.pitchCmdRad * 180.0 / PI_VAL) << "deg | "
-                      << "y=" << (st.yawCmdRad * 180.0 / PI_VAL) << "deg\n";
+                      << "pCmd=" << st.pitchRateCmdRadS << "rad/s | "
+                      << "yCmd=" << st.yawRateCmdRadS << "rad/s\n";
         }
 
         if (!window.IsMinimized())
@@ -252,7 +391,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             double w = static_cast<double>(window.GetWidth());
             double h = static_cast<double>(window.GetHeight());
             BuildDebugScene(sim.GetState(), w / std::max(1.0, h), debugVerts, debugMvp);
+            BuildJetMesh(sim.GetState(), meshVerts);
             renderer.SetDebugLines(debugVerts, debugMvp);
+            renderer.SetDebugMesh(meshVerts);
 
             float altFactor = static_cast<float>(std::clamp(sim.GetState().altitude / 20000.0, 0.0, 1.0));
             float r = 0.06f * (1.0f - altFactor) + 0.01f * altFactor;
