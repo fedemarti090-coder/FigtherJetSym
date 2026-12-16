@@ -12,6 +12,7 @@ add_executable(FigtherJetSym
     src/renderer/VulkanRenderer.cpp
     src/sim/FlightSim.hpp
     src/sim/FlightSim.cpp
+    src/sim/AtmosphereISA.hpp
 )
 
 target_include_directories(FigtherJetSym PRIVATE

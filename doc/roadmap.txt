@@ -1,7 +1,7 @@
 [X] 1. Setup progetto C++ (CMake, struttura cartelle, separazione netta tra core fisico e rendering/I/O)
 [X] 2. Implementazione libreria matematica 3D (Vec3, Mat3, Quaternioni unitari e conversioni frame inerziale/body)
 [X] 3. Implementazione modello atmosferico ISA (temperatura, pressione, densita, velocita del suono in funzione della quota)
-[ ] 4. Creazione loop di simulazione a timestep fisso deterministico (accumulatore + integratore RK4)
+[X] 4. Creazione loop di simulazione a timestep fisso deterministico (accumulatore + integratore RK4)
 [ ] 5. Implementazione stato base e dinamica traslazionale 3-DOF (massa, gravita, spinta semplice, velocita e posizione)
 [ ] 6. Calcolo angoli aerodinamici fondamentali (velocita relativa all'aria, angolo di attacco alpha, angolo di derapata beta, pressione dinamica)
 [ ] 7. Modello aerodinamico longitudinale subsonico (curve CL e CD in funzione di alpha, stallo aerodinamico)

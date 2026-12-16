@@ -35,7 +35,7 @@ private:
     }
 
 public:
-    static AtmosphereData Evaluete(double altitudeMeters){
+    static AtmosphereData Evaluate(double altitudeMeters){
         double h = std::max(0.0, altitudeMeters);
         double temp = T0;
         double pressure = P0;
