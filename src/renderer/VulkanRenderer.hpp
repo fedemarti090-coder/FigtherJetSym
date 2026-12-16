@@ -7,13 +7,22 @@
 
 #include <windows.h>
 #include <vulkan/vulkan.h>
-#include <vector>
+#include <array>
 #include <cstdint>
+#include <string>
+#include <vector>
+
+struct DebugLineVertex
+{
+    float pos[3];
+    float color[3];
+};
 
 class VulkanRenderer
 {
 private:
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
+    static constexpr uint32_t MAX_DEBUG_LINE_VERTICES = 8192;
 
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -31,6 +40,19 @@ private:
     VkRenderPass renderPass = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> swapChainFramebuffers;
 
+    VkPipelineLayout linePipelineLayout = VK_NULL_HANDLE;
+    VkPipeline linePipeline = VK_NULL_HANDLE;
+
+    VkBuffer debugLineBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory debugLineMemory = VK_NULL_HANDLE;
+    void *debugLineMappedPtr = nullptr;
+    uint32_t activeDebugLineVertexCount = 0;
+    std::array<float, 16> debugMvp{
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f};
+
     VkCommandPool commandPool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commandBuffers;
 
@@ -47,11 +69,15 @@ private:
     };
 
     uint32_t FindGraphicsQueueFamily(VkPhysicalDevice dev);
-    VkPhysicalDevice PickBestPhysicalDevice(const std::vector<VkPhysicalDevice>& devices);
+    VkPhysicalDevice PickBestPhysicalDevice(const std::vector<VkPhysicalDevice> &devices);
     SwapChainSupportDetails QuerySwapChainSupport(VkPhysicalDevice dev);
-    VkSurfaceFormatKHR ChooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& formats);
-    VkPresentModeKHR ChooseSwapPresentMode(const std::vector<VkPresentModeKHR>& modes);
-    VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilities, uint32_t width, uint32_t height);
+    VkSurfaceFormatKHR ChooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR> &formats);
+    VkPresentModeKHR ChooseSwapPresentMode(const std::vector<VkPresentModeKHR> &modes);
+    VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR &capabilities, uint32_t width, uint32_t height);
+
+    uint32_t FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
+    std::vector<char> ReadSpvFile(const std::string &filePath);
+    VkShaderModule CreateShaderModule(const std::vector<char> &code);
 
     void CreateInstance();
     void CreateSurface(HWND hwnd, HINSTANCE hInstance);
@@ -60,6 +86,8 @@ private:
     void CreateSwapChain(uint32_t width, uint32_t height);
     void CreateImageViews();
     void CreateRenderPass();
+    void CreateDebugLineBuffer();
+    void CreateLinePipeline();
     void CreateFramebuffers();
     void CreateCommandPool();
     void CreateCommandBuffers();
@@ -73,6 +101,7 @@ public:
     ~VulkanRenderer();
 
     void Init(HWND hwnd, HINSTANCE hInstance, uint32_t width, uint32_t height);
+    void SetDebugLines(const std::vector<DebugLineVertex> &vertices, const std::array<float, 16> &mvp);
     void RecreateSwapChain(uint32_t width, uint32_t height);
     void DrawFrame(uint32_t width, uint32_t height, float skyR, float skyG, float skyB);
     void WaitIdle();

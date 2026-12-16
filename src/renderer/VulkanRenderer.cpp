@@ -1,7 +1,10 @@
 #include "renderer/VulkanRenderer.hpp"
-#include <stdexcept>
+
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
 
 VulkanRenderer::~VulkanRenderer()
 {
@@ -127,6 +130,55 @@ VkExtent2D VulkanRenderer::ChooseSwapExtent(const VkSurfaceCapabilitiesKHR& capa
     return extent;
 }
 
+uint32_t VulkanRenderer::FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties)
+{
+    VkPhysicalDeviceMemoryProperties memProps{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProps);
+
+    for (uint32_t i = 0; i < memProps.memoryTypeCount; ++i)
+    {
+        bool typeMatches = (typeFilter & (1u << i)) != 0;
+        bool propsMatch = (memProps.memoryTypes[i].propertyFlags & properties) == properties;
+        if (typeMatches && propsMatch)
+        {
+            return i;
+        }
+    }
+
+    throw std::runtime_error("Nessun tipo di memoria GPU idoneo trovato!");
+}
+
+std::vector<char> VulkanRenderer::ReadSpvFile(const std::string& filePath)
+{
+    std::ifstream file(filePath, std::ios::ate | std::ios::binary);
+    if (!file.is_open())
+    {
+        throw std::runtime_error("Impossibile aprire shader SPIR-V: " + filePath);
+    }
+
+    size_t fileSize = static_cast<size_t>(file.tellg());
+    std::vector<char> buffer(fileSize);
+    file.seekg(0);
+    file.read(buffer.data(), static_cast<std::streamsize>(fileSize));
+    file.close();
+    return buffer;
+}
+
+VkShaderModule VulkanRenderer::CreateShaderModule(const std::vector<char>& code)
+{
+    VkShaderModuleCreateInfo createInfo{};
+    createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    createInfo.codeSize = code.size();
+    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (vkCreateShaderModule(device, &createInfo, nullptr, &module) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile creare VkShaderModule!");
+    }
+    return module;
+}
+
 void VulkanRenderer::CreateInstance()
 {
     VkApplicationInfo appInfo{};
@@ -195,6 +247,7 @@ void VulkanRenderer::CreateLogicalDevice()
     };
 
     VkDeviceCreateInfo createInfo{};
+    createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     createInfo.queueCreateInfoCount = 1;
     createInfo.pQueueCreateInfos = &queueInfo;
@@ -319,6 +372,204 @@ void VulkanRenderer::CreateRenderPass()
     }
 }
 
+void VulkanRenderer::CreateDebugLineBuffer()
+{
+    VkDeviceSize bufferSize = static_cast<VkDeviceSize>(MAX_DEBUG_LINE_VERTICES) * sizeof(DebugLineVertex);
+
+    VkBufferCreateInfo bufferInfo{};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = bufferSize;
+    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateBuffer(device, &bufferInfo, nullptr, &debugLineBuffer) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile creare buffer linee di debug!");
+    }
+
+    VkMemoryRequirements memReqs{};
+    vkGetBufferMemoryRequirements(device, debugLineBuffer, &memReqs);
+
+    VkMemoryAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocInfo.allocationSize = memReqs.size;
+    allocInfo.memoryTypeIndex = FindMemoryType(
+        memReqs.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+
+    if (vkAllocateMemory(device, &allocInfo, nullptr, &debugLineMemory) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile allocare memoria per buffer linee di debug!");
+    }
+
+    vkBindBufferMemory(device, debugLineBuffer, debugLineMemory, 0);
+
+    if (vkMapMemory(device, debugLineMemory, 0, bufferSize, 0, &debugLineMappedPtr) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile mappare memoria buffer linee di debug!");
+    }
+}
+
+void VulkanRenderer::CreateLinePipeline()
+{
+    std::vector<char> vertCode;
+    std::vector<char> fragCode;
+
+    try
+    {
+        vertCode = ReadSpvFile("src/renderer/shaders/build/debug_line.vert.spv");
+        fragCode = ReadSpvFile("src/renderer/shaders/build/debug_line.frag.spv");
+    }
+    catch (...)
+    {
+        vertCode = ReadSpvFile("shaders/build/debug_line.vert.spv");
+        fragCode = ReadSpvFile("shaders/build/debug_line.frag.spv");
+    }
+
+    VkShaderModule vertModule = CreateShaderModule(vertCode);
+    VkShaderModule fragModule = CreateShaderModule(fragCode);
+
+    VkPipelineShaderStageCreateInfo vertStage{};
+    vertStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    vertStage.stage = VK_SHADER_STAGE_VERTEX_BIT;
+    vertStage.module = vertModule;
+    vertStage.pName = "main";
+
+    VkPipelineShaderStageCreateInfo fragStage{};
+    fragStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    fragStage.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    fragStage.module = fragModule;
+    fragStage.pName = "main";
+
+    VkPipelineShaderStageCreateInfo stages[] = {vertStage, fragStage};
+
+    VkVertexInputBindingDescription bindingDesc{};
+    bindingDesc.binding = 0;
+    bindingDesc.stride = sizeof(DebugLineVertex);
+    bindingDesc.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    std::array<VkVertexInputAttributeDescription, 2> attrDescs{};
+    attrDescs[0].binding = 0;
+    attrDescs[0].location = 0;
+    attrDescs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrDescs[0].offset = offsetof(DebugLineVertex, pos);
+
+    attrDescs[1].binding = 0;
+    attrDescs[1].location = 1;
+    attrDescs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attrDescs[1].offset = offsetof(DebugLineVertex, color);
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &bindingDesc;
+    vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrDescs.size());
+    vertexInput.pVertexAttributeDescriptions = attrDescs.data();
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    inputAssembly.primitiveRestartEnable = VK_FALSE;
+
+    VkViewport viewport{};
+    viewport.x = 0.0f;
+    viewport.y = 0.0f;
+    viewport.width = static_cast<float>(swapChainExtent.width);
+    viewport.height = static_cast<float>(swapChainExtent.height);
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+
+    VkRect2D scissor{};
+    scissor.offset = {0, 0};
+    scissor.extent = swapChainExtent;
+
+    std::vector<VkDynamicState> dynamicStates = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR
+    };
+
+    VkPipelineDynamicStateCreateInfo dynamicState{};
+    dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamicState.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
+    dynamicState.pDynamicStates = dynamicStates.data();
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.pViewports = &viewport;
+    viewportState.scissorCount = 1;
+    viewportState.pScissors = &scissor;
+
+    VkPipelineRasterizationStateCreateInfo rasterizer{};
+    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterizer.depthClampEnable = VK_FALSE;
+    rasterizer.rasterizerDiscardEnable = VK_FALSE;
+    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizer.lineWidth = 1.0f;
+    rasterizer.cullMode = VK_CULL_MODE_NONE;
+    rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterizer.depthBiasEnable = VK_FALSE;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.sampleShadingEnable = VK_FALSE;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineColorBlendAttachmentState colorBlendAttachment{};
+    colorBlendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    colorBlendAttachment.blendEnable = VK_FALSE;
+
+    VkPipelineColorBlendStateCreateInfo colorBlending{};
+    colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlending.logicOpEnable = VK_FALSE;
+    colorBlending.attachmentCount = 1;
+    colorBlending.pAttachments = &colorBlendAttachment;
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRange.offset = 0;
+    pushRange.size = sizeof(float) * 16;
+
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
+
+    if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &linePipelineLayout) != VK_SUCCESS)
+    {
+        vkDestroyShaderModule(device, fragModule, nullptr);
+        vkDestroyShaderModule(device, vertModule, nullptr);
+        throw std::runtime_error("Impossibile creare VkPipelineLayout per linee debug!");
+    }
+
+    VkGraphicsPipelineCreateInfo pipelineInfo{};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &rasterizer;
+    pipelineInfo.pMultisampleState = &multisampling;
+    pipelineInfo.pColorBlendState = &colorBlending;
+    pipelineInfo.pDynamicState = &dynamicState;
+    pipelineInfo.layout = linePipelineLayout;
+    pipelineInfo.renderPass = renderPass;
+    pipelineInfo.subpass = 0;
+
+    VkResult res = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &linePipeline);
+
+    vkDestroyShaderModule(device, fragModule, nullptr);
+    vkDestroyShaderModule(device, vertModule, nullptr);
+
+    if (res != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile creare VkPipeline per linee debug!");
+    }
+}
+
 void VulkanRenderer::CreateFramebuffers()
 {
     swapChainFramebuffers.resize(swapChainImageViews.size());
@@ -405,10 +656,24 @@ void VulkanRenderer::Init(HWND hwnd, HINSTANCE hInstance, uint32_t width, uint32
     CreateSwapChain(width, height);
     CreateImageViews();
     CreateRenderPass();
+    CreateDebugLineBuffer();
+    CreateLinePipeline();
     CreateFramebuffers();
     CreateCommandPool();
     CreateCommandBuffers();
     CreateSyncObjects();
+}
+
+void VulkanRenderer::SetDebugLines(const std::vector<DebugLineVertex>& vertices, const std::array<float, 16>& mvp)
+{
+    debugMvp = mvp;
+    uint32_t count = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_DEBUG_LINE_VERTICES));
+    activeDebugLineVertexCount = count;
+
+    if (count > 0 && debugLineMappedPtr != nullptr)
+    {
+        std::memcpy(debugLineMappedPtr, vertices.data(), static_cast<size_t>(count) * sizeof(DebugLineVertex));
+    }
 }
 
 void VulkanRenderer::CleanupSwapChain()
@@ -469,6 +734,38 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
     rpInfo.pClearValues = &clearColor;
 
     vkCmdBeginRenderPass(cmd, &rpInfo, VK_SUBPASS_CONTENTS_INLINE);
+
+    if (linePipeline != VK_NULL_HANDLE && debugLineBuffer != VK_NULL_HANDLE && activeDebugLineVertexCount >= 2)
+    {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linePipeline);
+
+        VkViewport vp{};
+        vp.x = 0.0f;
+        vp.y = 0.0f;
+        vp.width = static_cast<float>(swapChainExtent.width);
+        vp.height = static_cast<float>(swapChainExtent.height);
+        vp.minDepth = 0.0f;
+        vp.maxDepth = 1.0f;
+        vkCmdSetViewport(cmd, 0, 1, &vp);
+
+        VkRect2D sc{};
+        sc.offset = {0, 0};
+        sc.extent = swapChainExtent;
+        vkCmdSetScissor(cmd, 0, 1, &sc);
+
+        vkCmdPushConstants(
+            cmd,
+            linePipelineLayout,
+            VK_SHADER_STAGE_VERTEX_BIT,
+            0,
+            sizeof(float) * 16,
+            debugMvp.data());
+
+        VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffer, &offset);
+        vkCmdDraw(cmd, activeDebugLineVertexCount, 1, 0, 0);
+    }
+
     vkCmdEndRenderPass(cmd);
 
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS)
@@ -566,6 +863,35 @@ void VulkanRenderer::Cleanup()
 
     vkDeviceWaitIdle(device);
     CleanupSwapChain();
+
+    if (linePipeline != VK_NULL_HANDLE)
+    {
+        vkDestroyPipeline(device, linePipeline, nullptr);
+        linePipeline = VK_NULL_HANDLE;
+    }
+
+    if (linePipelineLayout != VK_NULL_HANDLE)
+    {
+        vkDestroyPipelineLayout(device, linePipelineLayout, nullptr);
+        linePipelineLayout = VK_NULL_HANDLE;
+    }
+
+    if (debugLineBuffer != VK_NULL_HANDLE)
+    {
+        if (debugLineMappedPtr != nullptr && debugLineMemory != VK_NULL_HANDLE)
+        {
+            vkUnmapMemory(device, debugLineMemory);
+            debugLineMappedPtr = nullptr;
+        }
+        vkDestroyBuffer(device, debugLineBuffer, nullptr);
+        debugLineBuffer = VK_NULL_HANDLE;
+    }
+
+    if (debugLineMemory != VK_NULL_HANDLE)
+    {
+        vkFreeMemory(device, debugLineMemory, nullptr);
+        debugLineMemory = VK_NULL_HANDLE;
+    }
 
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
     {
