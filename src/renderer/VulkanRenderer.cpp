@@ -523,37 +523,39 @@ void VulkanRenderer::CreateDebugLineBuffer()
 {
     VkDeviceSize bufferSize = static_cast<VkDeviceSize>(MAX_DEBUG_LINE_VERTICES) * sizeof(DebugLineVertex);
 
-    VkBufferCreateInfo bufferInfo{};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = bufferSize;
-    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-    if (vkCreateBuffer(device, &bufferInfo, nullptr, &debugLineBuffer) != VK_SUCCESS)
+    for (size_t i = 0; i < debugLineBuffers.size(); ++i)
     {
-        throw std::runtime_error("Impossibile creare buffer linee di debug!");
-    }
+        VkBufferCreateInfo bufferInfo{};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.size = bufferSize;
+        bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    VkMemoryRequirements memReqs{};
-    vkGetBufferMemoryRequirements(device, debugLineBuffer, &memReqs);
+        if (vkCreateBuffer(device, &bufferInfo, nullptr, &debugLineBuffers[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile creare buffer linee di debug!");
+        }
 
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memReqs.size;
-    allocInfo.memoryTypeIndex = FindMemoryType(
-        memReqs.memoryTypeBits,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        VkMemoryRequirements memReqs{};
+        vkGetBufferMemoryRequirements(device, debugLineBuffers[i], &memReqs);
 
-    if (vkAllocateMemory(device, &allocInfo, nullptr, &debugLineMemory) != VK_SUCCESS)
-    {
-        throw std::runtime_error("Impossibile allocare memoria per buffer linee di debug!");
-    }
+        VkMemoryAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocInfo.allocationSize = memReqs.size;
+        allocInfo.memoryTypeIndex = FindMemoryType(
+            memReqs.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
-    vkBindBufferMemory(device, debugLineBuffer, debugLineMemory, 0);
+        if (vkAllocateMemory(device, &allocInfo, nullptr, &debugLineMemories[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile allocare memoria per buffer linee di debug!");
+        }
+        vkBindBufferMemory(device, debugLineBuffers[i], debugLineMemories[i], 0);
 
-    if (vkMapMemory(device, debugLineMemory, 0, bufferSize, 0, &debugLineMappedPtr) != VK_SUCCESS)
-    {
-        throw std::runtime_error("Impossibile mappare memoria buffer linee di debug!");
+        if (vkMapMemory(device, debugLineMemories[i], 0, bufferSize, 0, &debugLineMappedPtrs[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile mappare memoria buffer linee di debug!");
+        }
     }
 }
 
@@ -561,37 +563,39 @@ void VulkanRenderer::CreateDebugMeshBuffer()
 {
     VkDeviceSize bufferSize = static_cast<VkDeviceSize>(MAX_DEBUG_MESH_VERTICES) * sizeof(DebugLineVertex);
 
-    VkBufferCreateInfo bufferInfo{};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = bufferSize;
-    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-    if (vkCreateBuffer(device, &bufferInfo, nullptr, &debugMeshBuffer) != VK_SUCCESS)
+    for (size_t i = 0; i < debugMeshBuffers.size(); ++i)
     {
-        throw std::runtime_error("Impossibile creare buffer mesh debug!");
-    }
+        VkBufferCreateInfo bufferInfo{};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.size = bufferSize;
+        bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    VkMemoryRequirements memReqs{};
-    vkGetBufferMemoryRequirements(device, debugMeshBuffer, &memReqs);
+        if (vkCreateBuffer(device, &bufferInfo, nullptr, &debugMeshBuffers[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile creare buffer mesh debug!");
+        }
 
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memReqs.size;
-    allocInfo.memoryTypeIndex = FindMemoryType(
-        memReqs.memoryTypeBits,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        VkMemoryRequirements memReqs{};
+        vkGetBufferMemoryRequirements(device, debugMeshBuffers[i], &memReqs);
 
-    if (vkAllocateMemory(device, &allocInfo, nullptr, &debugMeshMemory) != VK_SUCCESS)
-    {
-        throw std::runtime_error("Impossibile allocare memoria per buffer mesh debug!");
-    }
+        VkMemoryAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocInfo.allocationSize = memReqs.size;
+        allocInfo.memoryTypeIndex = FindMemoryType(
+            memReqs.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
-    vkBindBufferMemory(device, debugMeshBuffer, debugMeshMemory, 0);
+        if (vkAllocateMemory(device, &allocInfo, nullptr, &debugMeshMemories[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile allocare memoria per buffer mesh debug!");
+        }
+        vkBindBufferMemory(device, debugMeshBuffers[i], debugMeshMemories[i], 0);
 
-    if (vkMapMemory(device, debugMeshMemory, 0, bufferSize, 0, &debugMeshMappedPtr) != VK_SUCCESS)
-    {
-        throw std::runtime_error("Impossibile mappare memoria buffer mesh debug!");
+        if (vkMapMemory(device, debugMeshMemories[i], 0, bufferSize, 0, &debugMeshMappedPtrs[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile mappare memoria buffer mesh debug!");
+        }
     }
 }
 
@@ -865,25 +869,14 @@ void VulkanRenderer::Init(HWND hwnd, HINSTANCE hInstance, uint32_t width, uint32
 void VulkanRenderer::SetDebugLines(const std::vector<DebugLineVertex>& vertices, const std::array<float, 16>& mvp)
 {
     debugMvp = mvp;
-    uint32_t count = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_DEBUG_LINE_VERTICES));
-    activeDebugLineVertexCount = count;
-
-    if (count > 0 && debugLineMappedPtr != nullptr)
-    {
-        std::memcpy(debugLineMappedPtr, vertices.data(), static_cast<size_t>(count) * sizeof(DebugLineVertex));
-    }
+    activeDebugLineVertexCount = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_DEBUG_LINE_VERTICES));
+    pendingDebugLineVertices.assign(vertices.begin(), vertices.begin() + activeDebugLineVertexCount);
 }
 
 void VulkanRenderer::SetDebugMesh(const std::vector<DebugLineVertex>& vertices)
 {
     activeDebugMeshVertexCount = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_DEBUG_MESH_VERTICES));
-    if (activeDebugMeshVertexCount > 0 && debugMeshMappedPtr != nullptr)
-    {
-        std::memcpy(
-            debugMeshMappedPtr,
-            vertices.data(),
-            static_cast<size_t>(activeDebugMeshVertexCount) * sizeof(DebugLineVertex));
-    }
+    pendingDebugMeshVertices.assign(vertices.begin(), vertices.begin() + activeDebugMeshVertexCount);
 }
 
 void VulkanRenderer::CleanupSwapChain()
@@ -974,8 +967,8 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
 
     vkCmdBeginRenderPass(cmd, &rpInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-    bool drawLines = linePipeline != VK_NULL_HANDLE && debugLineBuffer != VK_NULL_HANDLE && activeDebugLineVertexCount >= 2;
-    bool drawMesh = meshPipeline != VK_NULL_HANDLE && debugMeshBuffer != VK_NULL_HANDLE && activeDebugMeshVertexCount >= 3;
+    bool drawLines = linePipeline != VK_NULL_HANDLE && debugLineBuffers[currentFrame] != VK_NULL_HANDLE && activeDebugLineVertexCount >= 2;
+    bool drawMesh = meshPipeline != VK_NULL_HANDLE && debugMeshBuffers[currentFrame] != VK_NULL_HANDLE && activeDebugMeshVertexCount >= 3;
     if (drawLines || drawMesh)
     {
         VkViewport vp{};
@@ -1004,13 +997,13 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
         if (drawMesh)
         {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeline);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &debugMeshBuffer, &offset);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &debugMeshBuffers[currentFrame], &offset);
             vkCmdDraw(cmd, activeDebugMeshVertexCount, 1, 0, 0);
         }
         if (drawLines)
         {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linePipeline);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffer, &offset);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffers[currentFrame], &offset);
             vkCmdDraw(cmd, activeDebugLineVertexCount, 1, 0, 0);
         }
     }
@@ -1031,6 +1024,21 @@ void VulkanRenderer::DrawFrame(uint32_t width, uint32_t height, float skyR, floa
     }
 
     vkWaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
+
+    if (activeDebugLineVertexCount > 0)
+    {
+        std::memcpy(
+            debugLineMappedPtrs[currentFrame],
+            pendingDebugLineVertices.data(),
+            static_cast<size_t>(activeDebugLineVertexCount) * sizeof(DebugLineVertex));
+    }
+    if (activeDebugMeshVertexCount > 0)
+    {
+        std::memcpy(
+            debugMeshMappedPtrs[currentFrame],
+            pendingDebugMeshVertices.data(),
+            static_cast<size_t>(activeDebugMeshVertexCount) * sizeof(DebugLineVertex));
+    }
 
     uint32_t imageIndex = 0;
     VkResult result = vkAcquireNextImageKHR(
@@ -1131,38 +1139,42 @@ void VulkanRenderer::Cleanup()
         linePipelineLayout = VK_NULL_HANDLE;
     }
 
-    if (debugLineBuffer != VK_NULL_HANDLE)
+    for (size_t i = 0; i < debugLineBuffers.size(); ++i)
     {
-        if (debugLineMappedPtr != nullptr && debugLineMemory != VK_NULL_HANDLE)
+        if (debugLineMappedPtrs[i] != nullptr && debugLineMemories[i] != VK_NULL_HANDLE)
         {
-            vkUnmapMemory(device, debugLineMemory);
-            debugLineMappedPtr = nullptr;
+            vkUnmapMemory(device, debugLineMemories[i]);
+            debugLineMappedPtrs[i] = nullptr;
         }
-        vkDestroyBuffer(device, debugLineBuffer, nullptr);
-        debugLineBuffer = VK_NULL_HANDLE;
-    }
-
-    if (debugLineMemory != VK_NULL_HANDLE)
-    {
-        vkFreeMemory(device, debugLineMemory, nullptr);
-        debugLineMemory = VK_NULL_HANDLE;
-    }
-
-    if (debugMeshBuffer != VK_NULL_HANDLE)
-    {
-        if (debugMeshMappedPtr != nullptr && debugMeshMemory != VK_NULL_HANDLE)
+        if (debugLineBuffers[i] != VK_NULL_HANDLE)
         {
-            vkUnmapMemory(device, debugMeshMemory);
-            debugMeshMappedPtr = nullptr;
+            vkDestroyBuffer(device, debugLineBuffers[i], nullptr);
+            debugLineBuffers[i] = VK_NULL_HANDLE;
         }
-        vkDestroyBuffer(device, debugMeshBuffer, nullptr);
-        debugMeshBuffer = VK_NULL_HANDLE;
+        if (debugLineMemories[i] != VK_NULL_HANDLE)
+        {
+            vkFreeMemory(device, debugLineMemories[i], nullptr);
+            debugLineMemories[i] = VK_NULL_HANDLE;
+        }
     }
 
-    if (debugMeshMemory != VK_NULL_HANDLE)
+    for (size_t i = 0; i < debugMeshBuffers.size(); ++i)
     {
-        vkFreeMemory(device, debugMeshMemory, nullptr);
-        debugMeshMemory = VK_NULL_HANDLE;
+        if (debugMeshMappedPtrs[i] != nullptr && debugMeshMemories[i] != VK_NULL_HANDLE)
+        {
+            vkUnmapMemory(device, debugMeshMemories[i]);
+            debugMeshMappedPtrs[i] = nullptr;
+        }
+        if (debugMeshBuffers[i] != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(device, debugMeshBuffers[i], nullptr);
+            debugMeshBuffers[i] = VK_NULL_HANDLE;
+        }
+        if (debugMeshMemories[i] != VK_NULL_HANDLE)
+        {
+            vkFreeMemory(device, debugMeshMemories[i], nullptr);
+            debugMeshMemories[i] = VK_NULL_HANDLE;
+        }
     }
 
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)

@@ -50,14 +50,16 @@ private:
     VkPipeline linePipeline = VK_NULL_HANDLE;
     VkPipeline meshPipeline = VK_NULL_HANDLE;
 
-    VkBuffer debugLineBuffer = VK_NULL_HANDLE;
-    VkDeviceMemory debugLineMemory = VK_NULL_HANDLE;
-    void *debugLineMappedPtr = nullptr;
+    std::array<VkBuffer, MAX_FRAMES_IN_FLIGHT> debugLineBuffers{};
+    std::array<VkDeviceMemory, MAX_FRAMES_IN_FLIGHT> debugLineMemories{};
+    std::array<void *, MAX_FRAMES_IN_FLIGHT> debugLineMappedPtrs{};
     uint32_t activeDebugLineVertexCount = 0;
-    VkBuffer debugMeshBuffer = VK_NULL_HANDLE;
-    VkDeviceMemory debugMeshMemory = VK_NULL_HANDLE;
-    void *debugMeshMappedPtr = nullptr;
+    std::array<VkBuffer, MAX_FRAMES_IN_FLIGHT> debugMeshBuffers{};
+    std::array<VkDeviceMemory, MAX_FRAMES_IN_FLIGHT> debugMeshMemories{};
+    std::array<void *, MAX_FRAMES_IN_FLIGHT> debugMeshMappedPtrs{};
     uint32_t activeDebugMeshVertexCount = 0;
+    std::vector<DebugLineVertex> pendingDebugLineVertices;
+    std::vector<DebugLineVertex> pendingDebugMeshVertices;
     std::array<float, 16> debugMvp{
         1.0f, 0.0f, 0.0f, 0.0f,
         0.0f, 1.0f, 0.0f, 0.0f,
