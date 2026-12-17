@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.20)
+project(FigtherJetSym LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(FigtherJetSym
+    src/main.cpp
+    src/platform/Win32Window.hpp
+    src/platform/Win32Window.cpp
+    src/renderer/VulkanRenderer.hpp
+    src/renderer/VulkanRenderer.cpp
+    src/sim/FlightSim.hpp
+    src/sim/FlightSim.cpp
+)
+
+target_include_directories(FigtherJetSym PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(FigtherJetSym PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+)
+
+set(Vulkan_ROOT "$ENV{VULKAN_SDK}")
+find_package(Vulkan REQUIRED)
+
+target_link_libraries(FigtherJetSym PRIVATE
+    Vulkan::Vulkan
+    user32
+    gdi32
+)
+
+if(MSVC)
+    target_link_options(FigtherJetSym PRIVATE "/SUBSYSTEM:CONSOLE" "/ENTRY:wWinMainCRTStartup")
+endif()
