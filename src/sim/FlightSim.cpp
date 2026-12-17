@@ -12,8 +12,9 @@ void FlightSim::Reset()
     params = AircraftParams{};
     state = AircraftState{};
     state.position = Vec3{0.0, 1500.0, 0.0};
-    state.velocity = Vec3{130.0, 0.0, 0.0};
+    state.velocity = Vec3{arcadeMode ? 0.0 : 130.0, 0.0, 0.0};
     state.throttle = 0.70;
+    state.speedControlInput = 0.0;
     state.pitchRateCmdRadS = 0.0;
     state.yawRateCmdRadS = 0.0;
     actualPitchRateRadS = 0.0;
@@ -30,6 +31,11 @@ void FlightSim::SetThrottle(double value)
     state.throttle = std::clamp(value, 0.0, 1.0);
 }
 
+void FlightSim::SetSpeedControlInput(double value)
+{
+    state.speedControlInput = std::clamp(value, -1.0, 1.0);
+}
+
 void FlightSim::SetPitchRateCmdRadS(double radPerSecond)
 {
     state.pitchRateCmdRadS = std::clamp(
@@ -44,6 +50,13 @@ void FlightSim::SetYawRateCmdRadS(double radPerSecond)
         radPerSecond,
         -params.maxYawRateRadS,
         params.maxYawRateRadS);
+}
+
+void FlightSim::SetArcadeMode(bool enabled)
+{
+    arcadeMode = enabled;
+    state.speedControlInput = 0.0;
+    SyncDerivedTelemetry();
 }
 
 void FlightSim::AdvanceOrientation(double dt)
@@ -71,6 +84,35 @@ void FlightSim::AdvanceOrientation(double dt)
     Quat qPitch = Quat::fromAxisAngle(Vec3{0.0, 0.0, 1.0}, actualPitchRad);
     Quat qRoll = Quat::fromAxisAngle(Vec3{1.0, 0.0, 0.0}, actualRollRad);
     state.orientation = (qYaw * qPitch * qRoll).normal();
+}
+
+void FlightSim::StepArcade(double fixedDt)
+{
+    AdvanceOrientation(fixedDt);
+
+    double speed = state.velocity.norma();
+    if (state.speedControlInput > 0.0)
+    {
+        speed = std::min(
+            params.arcadeMaxSpeedMps,
+            speed + params.arcadeAccelerationMps2 * state.speedControlInput * fixedDt);
+    }
+    else if (state.speedControlInput < 0.0)
+    {
+        speed = std::max(
+            0.0,
+            speed + params.arcadeBrakeMps2 * state.speedControlInput * fixedDt);
+    }
+    else
+    {
+        speed = std::max(0.0, speed - params.arcadeDragMps2 * fixedDt);
+    }
+
+    Vec3 noseDir = state.orientation.rotate(Vec3{1.0, 0.0, 0.0}).normal();
+    state.velocity = noseDir * speed;
+    state.position += state.velocity * fixedDt;
+    state.simTime += fixedDt;
+    SyncDerivedTelemetry();
 }
 
 FlightSim::AeroForcesWorld FlightSim::ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const
@@ -169,6 +211,16 @@ void FlightSim::SyncDerivedTelemetry()
     state.dynamicPressure = 0.5 * state.atm.densityKgM3 * state.speed * state.speed;
     state.mach = (state.atm.speedOfSound > 1e-6) ? (state.speed / state.atm.speedOfSound) : 0.0;
 
+    if (arcadeMode)
+    {
+        state.aero = ComputeAeroAngles(state.velocity, state.orientation);
+        state.liftForceN = 0.0;
+        state.dragForceN = 0.0;
+        state.sideForceN = 0.0;
+        state.stalled = false;
+        return;
+    }
+
     AeroForcesWorld aero = ComputeAeroForces(state.velocity, state.atm.densityKgM3);
     state.aero = aero.angles;
     state.liftForceN = aero.liftMagN;
@@ -179,6 +231,12 @@ void FlightSim::SyncDerivedTelemetry()
 
 void FlightSim::Step(double fixedDt)
 {
+    if (arcadeMode)
+    {
+        StepArcade(fixedDt);
+        return;
+    }
+
     AdvanceOrientation(fixedDt);
 
     TransState y0{state.position, state.velocity};

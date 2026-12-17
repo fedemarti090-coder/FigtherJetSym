@@ -23,6 +23,10 @@ struct AircraftParams
     double maxPitchRateRadS = 1.0;
     double maxYawRateRadS = 1.0;
     double maxBankRad = 0.8;
+    double arcadeMaxSpeedMps = 1000.0;
+    double arcadeAccelerationMps2 = 200.0;
+    double arcadeBrakeMps2 = 200.0;
+    double arcadeDragMps2 = 0.0;
 };
 
 struct AircraftState
@@ -32,6 +36,7 @@ struct AircraftState
     Vec3 velocity{130.0, 0.0, 0.0};
     Quat orientation{1.0, 0.0, 0.0, 0.0};
     double throttle = 0.70;
+    double speedControlInput = 0.0;
     double pitchRateCmdRadS = 0.0;
     double yawRateCmdRadS = 0.0;
 
@@ -78,6 +83,7 @@ private:
 
     AircraftParams params{};
     AircraftState state{};
+    bool arcadeMode = true;
     double actualPitchRateRadS = 0.0;
     double actualYawRateRadS = 0.0;
     double actualPitchRad = 0.0;
@@ -85,6 +91,7 @@ private:
     double actualRollRad = 0.0;
 
     void AdvanceOrientation(double dt);
+    void StepArcade(double fixedDt);
     AeroForcesWorld ComputeAeroForces(const Vec3& velWorld, double densityKgM3) const;
     TransDeriv ComputeDerivatives(double t, const TransState& s) const;
     void SyncDerivedTelemetry();
@@ -92,8 +99,11 @@ private:
 public:
     void Reset();
     void SetThrottle(double value);
+    void SetSpeedControlInput(double value);
     void SetPitchRateCmdRadS(double radPerSecond);
     void SetYawRateCmdRadS(double radPerSecond);
+    void SetArcadeMode(bool enabled);
+    bool IsArcadeMode() const { return arcadeMode; }
     void Step(double fixedDt);
     const AircraftState& GetState() const { return state; }
 };

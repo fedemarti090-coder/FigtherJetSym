@@ -53,7 +53,8 @@ namespace
 
         Vec3 p0 = st.position;
         /* Vettore velocita' (giallo) */
-        Vec3 velEnd = p0 + st.velocity * 0.25;
+        double velocityArrowLength = std::min(st.speed * 0.25, 80.0);
+        Vec3 velEnd = p0 + st.velocity.normal() * velocityArrowLength;
         outVerts.push_back({
             {static_cast<float>(p0.x), static_cast<float>(p0.y), static_cast<float>(p0.z)},
             {1.0f, 0.90f, 0.20f}});
@@ -291,9 +292,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     double telemetryTimer = 0.0;
 
     double currentThrottle = sim.GetState().throttle;
+    double currentSpeedControlInput = 0.0;
     double currentPitchRate = 0.0;
     double currentYawRate = 0.0;
     bool prevResetDown = false;
+    bool prevModeToggleDown = false;
     bool mouseControlActive = false;
     bool hasMouseSample = false;
     POINT previousMousePosition{};
@@ -304,7 +307,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     debugVerts.reserve(512);
     meshVerts.reserve(300);
 
-    std::cout << "[INFO] Mouse: mirino neutro al centro, 25% dall'alto; W/S = manetta, R = reset\n";
+    std::cout << "[INFO] Modalita arcade: mouse per assetto, W accelera, S frena; M alterna la fisica, R reset\n"
+              << "[INFO] Mirino neutro: centro orizzontale, 25% dall'alto\n";
 
     while (!window.ShouldClose())
     {
@@ -321,13 +325,35 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
         if (GetForegroundWindow() == window.GetHandle())
         {
-            if (GetAsyncKeyState('W') & 0x8000)
+            bool accelerateDown = (GetAsyncKeyState('W') & 0x8000) != 0;
+            bool brakeDown = (GetAsyncKeyState('S') & 0x8000) != 0;
+
+            bool modeToggleDown = (GetAsyncKeyState('M') & 0x8000) != 0;
+            if (modeToggleDown && !prevModeToggleDown)
             {
-                currentThrottle = std::min(1.0, currentThrottle + 0.5 * frameDt);
+                sim.SetArcadeMode(!sim.IsArcadeMode());
+                std::cout << "[INFO] Modello di volo: "
+                          << (sim.IsArcadeMode() ? "arcade\n" : "aerodinamico\n");
             }
-            if (GetAsyncKeyState('S') & 0x8000)
+            prevModeToggleDown = modeToggleDown;
+
+            if (sim.IsArcadeMode())
             {
-                currentThrottle = std::max(0.0, currentThrottle - 0.5 * frameDt);
+                currentSpeedControlInput = accelerateDown ? 1.0 : (brakeDown ? -1.0 : 0.0);
+                sim.SetSpeedControlInput(currentSpeedControlInput);
+            }
+            else
+            {
+                currentSpeedControlInput = 0.0;
+                sim.SetSpeedControlInput(0.0);
+                if (accelerateDown)
+                {
+                    currentThrottle = std::min(1.0, currentThrottle + 0.5 * frameDt);
+                }
+                if (brakeDown)
+                {
+                    currentThrottle = std::max(0.0, currentThrottle - 0.5 * frameDt);
+                }
             }
 
             currentPitchRate = 0.0;
@@ -399,6 +425,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         }
         else
         {
+            currentSpeedControlInput = 0.0;
+            sim.SetSpeedControlInput(0.0);
             currentPitchRate = 0.0;
             currentYawRate = 0.0;
             hasMouseSample = false;
@@ -427,7 +455,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                       << "v=" << st.speed << "m/s | "
                       << std::setprecision(2)
                       << "M=" << st.mach << " | "
-                      << "thr=" << st.throttle << " | "
+                      << "mode=" << (sim.IsArcadeMode() ? "arcade" : "aero") << " | "
+                      << (sim.IsArcadeMode() ? "accel=" : "thr=")
+                      << (sim.IsArcadeMode() ? st.speedControlInput : st.throttle) << " | "
                       << "pCmd=" << st.pitchRateCmdRadS << "rad/s | "
                       << "yCmd=" << st.yawRateCmdRadS << "rad/s\n";
         }
