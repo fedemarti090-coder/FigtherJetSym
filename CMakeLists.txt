@@ -6,29 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(FigtherJetSym
     src/main.cpp
-    src/math/MathBase.hpp
     src/platform/Win32Window.hpp
     src/platform/Win32Window.cpp
     src/renderer/VulkanRenderer.hpp
     src/renderer/VulkanRenderer.cpp
     src/sim/FlightSim.hpp
     src/sim/FlightSim.cpp
-    src/hub/HudData.hpp
-    src/hub/Hud.hpp
-    src/hub/Hud.cpp
-    src/sim/AtmosphereISA.hpp
-    src/sim/AeroAngles.hpp
-)
-
-add_custom_command(TARGET FigtherJetSym POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/shaders/build/debug_line.vert.spv"
-        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build/debug_line.vert.spv"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/shaders/build/debug_line.frag.spv"
-        "$<TARGET_FILE_DIR:FigtherJetSym>/shaders/build/debug_line.frag.spv"
 )
 
 target_include_directories(FigtherJetSym PRIVATE
@@ -51,9 +34,5 @@ target_link_libraries(FigtherJetSym PRIVATE
 )
 
 if(MSVC)
-    target_link_options(FigtherJetSym PRIVATE "/SUBSYSTEM:CONSOLE")
-elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    if(MINGW)
-        target_link_options(FigtherJetSym PRIVATE "-municode")
-    endif()
+    target_link_options(FigtherJetSym PRIVATE "/SUBSYSTEM:CONSOLE" "/ENTRY:wWinMainCRTStartup")
 endif()
