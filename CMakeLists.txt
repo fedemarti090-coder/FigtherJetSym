@@ -13,6 +13,9 @@ add_executable(FigtherJetSym
     src/renderer/VulkanRenderer.cpp
     src/sim/FlightSim.hpp
     src/sim/FlightSim.cpp
+    src/hub/HudData.hpp
+    src/hub/Hud.hpp
+    src/hub/Hud.cpp
     src/sim/AtmosphereISA.hpp
     src/sim/AeroAngles.hpp
 )

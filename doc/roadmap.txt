@@ -4,7 +4,7 @@
 [X] 4. Creazione loop di simulazione a timestep fisso deterministico (accumulatore + integratore RK4)
 [X] 5. Implementazione stato base e dinamica traslazionale 3-DOF (massa, gravita, spinta semplice, velocita e posizione)
 [X] 6. Calcolo angoli aerodinamici fondamentali (velocita relativa all'aria, angolo di attacco alpha, angolo di derapata beta, pressione dinamica)
-[ ] -. Scena 3d per il debug con terreno simulato e velivolo
+[x] -. Scena 3d per il debug con terreno simulato e velivolo
 [ ] 7. Modello aerodinamico longitudinale subsonico (curve CL e CD in funzione di alpha, stallo aerodinamico)
 [ ] 8. Aggiunta dinamica rotazionale longitudinale (momento di beccheggio Cm, smorzamento, stabilita statica)
 [ ] 9. Implementazione superfici di controllo primarie (elevatore, alettoni, timone con limiti e velocita di attuazione)

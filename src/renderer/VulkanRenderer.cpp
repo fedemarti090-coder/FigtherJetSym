@@ -599,6 +599,46 @@ void VulkanRenderer::CreateDebugMeshBuffer()
     }
 }
 
+void VulkanRenderer::CreateHudBuffer()
+{
+    VkDeviceSize bufferSize = static_cast<VkDeviceSize>(MAX_HUD_VERTICES) * sizeof(DebugLineVertex);
+
+    for (size_t i = 0; i < hudBuffers.size(); ++i)
+    {
+        VkBufferCreateInfo bufferInfo{};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.size = bufferSize;
+        bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        if (vkCreateBuffer(device, &bufferInfo, nullptr, &hudBuffers[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile creare buffer HUD!");
+        }
+
+        VkMemoryRequirements memReqs{};
+        vkGetBufferMemoryRequirements(device, hudBuffers[i], &memReqs);
+
+        VkMemoryAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocInfo.allocationSize = memReqs.size;
+        allocInfo.memoryTypeIndex = FindMemoryType(
+            memReqs.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+
+        if (vkAllocateMemory(device, &allocInfo, nullptr, &hudMemories[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile allocare memoria per buffer HUD!");
+        }
+        vkBindBufferMemory(device, hudBuffers[i], hudMemories[i], 0);
+
+        if (vkMapMemory(device, hudMemories[i], 0, bufferSize, 0, &hudMappedPtrs[i]) != VK_SUCCESS)
+        {
+            throw std::runtime_error("Impossibile mappare memoria buffer HUD!");
+        }
+    }
+}
+
 void VulkanRenderer::CreateLinePipeline()
 {
     std::vector<char> vertCode;
@@ -751,10 +791,18 @@ void VulkanRenderer::CreateLinePipeline()
 
     VkResult lineResult = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &linePipeline);
     VkResult meshResult = VK_ERROR_INITIALIZATION_FAILED;
+    VkResult hudResult = VK_ERROR_INITIALIZATION_FAILED;
     if (lineResult == VK_SUCCESS)
     {
         inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         meshResult = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &meshPipeline);
+    }
+    if (meshResult == VK_SUCCESS)
+    {
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+        depthStencil.depthTestEnable = VK_FALSE;
+        depthStencil.depthWriteEnable = VK_FALSE;
+        hudResult = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &hudPipeline);
     }
 
     vkDestroyShaderModule(device, fragModule, nullptr);
@@ -767,6 +815,10 @@ void VulkanRenderer::CreateLinePipeline()
     if (meshResult != VK_SUCCESS)
     {
         throw std::runtime_error("Impossibile creare VkPipeline per mesh debug!");
+    }
+    if (hudResult != VK_SUCCESS)
+    {
+        throw std::runtime_error("Impossibile creare VkPipeline per HUD!");
     }
 }
 
@@ -859,6 +911,7 @@ void VulkanRenderer::Init(HWND hwnd, HINSTANCE hInstance, uint32_t width, uint32
     CreateRenderPass();
     CreateDebugLineBuffer();
     CreateDebugMeshBuffer();
+    CreateHudBuffer();
     CreateLinePipeline();
     CreateFramebuffers();
     CreateCommandPool();
@@ -877,6 +930,12 @@ void VulkanRenderer::SetDebugMesh(const std::vector<DebugLineVertex>& vertices)
 {
     activeDebugMeshVertexCount = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_DEBUG_MESH_VERTICES));
     pendingDebugMeshVertices.assign(vertices.begin(), vertices.begin() + activeDebugMeshVertexCount);
+}
+
+void VulkanRenderer::SetHudVertices(const std::vector<DebugLineVertex>& vertices)
+{
+    activeHudVertexCount = static_cast<uint32_t>(std::min<size_t>(vertices.size(), MAX_HUD_VERTICES));
+    pendingHudVertices.assign(vertices.begin(), vertices.begin() + activeHudVertexCount);
 }
 
 void VulkanRenderer::CleanupSwapChain()
@@ -969,7 +1028,8 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
 
     bool drawLines = linePipeline != VK_NULL_HANDLE && debugLineBuffers[currentFrame] != VK_NULL_HANDLE && activeDebugLineVertexCount >= 2;
     bool drawMesh = meshPipeline != VK_NULL_HANDLE && debugMeshBuffers[currentFrame] != VK_NULL_HANDLE && activeDebugMeshVertexCount >= 3;
-    if (drawLines || drawMesh)
+    bool drawHud = hudPipeline != VK_NULL_HANDLE && hudBuffers[currentFrame] != VK_NULL_HANDLE && activeHudVertexCount >= 2;
+    if (drawLines || drawMesh || drawHud)
     {
         VkViewport vp{};
         vp.x = 0.0f;
@@ -985,15 +1045,17 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
         sc.extent = swapChainExtent;
         vkCmdSetScissor(cmd, 0, 1, &sc);
 
-        vkCmdPushConstants(
-            cmd,
-            linePipelineLayout,
-            VK_SHADER_STAGE_VERTEX_BIT,
-            0,
-            sizeof(float) * 16,
-            debugMvp.data());
-
         VkDeviceSize offset = 0;
+        if (drawMesh || drawLines)
+        {
+            vkCmdPushConstants(
+                cmd,
+                linePipelineLayout,
+                VK_SHADER_STAGE_VERTEX_BIT,
+                0,
+                sizeof(float) * 16,
+                debugMvp.data());
+        }
         if (drawMesh)
         {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeline);
@@ -1005,6 +1067,24 @@ void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer cmd, uint32_t imageInde
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, linePipeline);
             vkCmdBindVertexBuffers(cmd, 0, 1, &debugLineBuffers[currentFrame], &offset);
             vkCmdDraw(cmd, activeDebugLineVertexCount, 1, 0, 0);
+        }
+        if (drawHud)
+        {
+            const std::array<float, 16> identityMvp{
+                1.0f, 0.0f, 0.0f, 0.0f,
+                0.0f, 1.0f, 0.0f, 0.0f,
+                0.0f, 0.0f, 1.0f, 0.0f,
+                0.0f, 0.0f, 0.0f, 1.0f};
+            vkCmdPushConstants(
+                cmd,
+                linePipelineLayout,
+                VK_SHADER_STAGE_VERTEX_BIT,
+                0,
+                sizeof(float) * 16,
+                identityMvp.data());
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hudPipeline);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &hudBuffers[currentFrame], &offset);
+            vkCmdDraw(cmd, activeHudVertexCount, 1, 0, 0);
         }
     }
 
@@ -1038,6 +1118,13 @@ void VulkanRenderer::DrawFrame(uint32_t width, uint32_t height, float skyR, floa
             debugMeshMappedPtrs[currentFrame],
             pendingDebugMeshVertices.data(),
             static_cast<size_t>(activeDebugMeshVertexCount) * sizeof(DebugLineVertex));
+    }
+    if (activeHudVertexCount > 0)
+    {
+        std::memcpy(
+            hudMappedPtrs[currentFrame],
+            pendingHudVertices.data(),
+            static_cast<size_t>(activeHudVertexCount) * sizeof(DebugLineVertex));
     }
 
     uint32_t imageIndex = 0;
@@ -1133,6 +1220,12 @@ void VulkanRenderer::Cleanup()
         meshPipeline = VK_NULL_HANDLE;
     }
 
+    if (hudPipeline != VK_NULL_HANDLE)
+    {
+        vkDestroyPipeline(device, hudPipeline, nullptr);
+        hudPipeline = VK_NULL_HANDLE;
+    }
+
     if (linePipelineLayout != VK_NULL_HANDLE)
     {
         vkDestroyPipelineLayout(device, linePipelineLayout, nullptr);
@@ -1174,6 +1267,25 @@ void VulkanRenderer::Cleanup()
         {
             vkFreeMemory(device, debugMeshMemories[i], nullptr);
             debugMeshMemories[i] = VK_NULL_HANDLE;
+        }
+    }
+
+    for (size_t i = 0; i < hudBuffers.size(); ++i)
+    {
+        if (hudMappedPtrs[i] != nullptr && hudMemories[i] != VK_NULL_HANDLE)
+        {
+            vkUnmapMemory(device, hudMemories[i]);
+            hudMappedPtrs[i] = nullptr;
+        }
+        if (hudBuffers[i] != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(device, hudBuffers[i], nullptr);
+            hudBuffers[i] = VK_NULL_HANDLE;
+        }
+        if (hudMemories[i] != VK_NULL_HANDLE)
+        {
+            vkFreeMemory(device, hudMemories[i], nullptr);
+            hudMemories[i] = VK_NULL_HANDLE;
         }
     }
 

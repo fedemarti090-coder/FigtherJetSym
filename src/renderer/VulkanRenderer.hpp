@@ -25,6 +25,7 @@ private:
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
     static constexpr uint32_t MAX_DEBUG_LINE_VERTICES = 8192;
     static constexpr uint32_t MAX_DEBUG_MESH_VERTICES = 4096;
+    static constexpr uint32_t MAX_HUD_VERTICES = 32768;
 
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -49,6 +50,7 @@ private:
     VkPipelineLayout linePipelineLayout = VK_NULL_HANDLE;
     VkPipeline linePipeline = VK_NULL_HANDLE;
     VkPipeline meshPipeline = VK_NULL_HANDLE;
+    VkPipeline hudPipeline = VK_NULL_HANDLE;
 
     std::array<VkBuffer, MAX_FRAMES_IN_FLIGHT> debugLineBuffers{};
     std::array<VkDeviceMemory, MAX_FRAMES_IN_FLIGHT> debugLineMemories{};
@@ -60,6 +62,11 @@ private:
     uint32_t activeDebugMeshVertexCount = 0;
     std::vector<DebugLineVertex> pendingDebugLineVertices;
     std::vector<DebugLineVertex> pendingDebugMeshVertices;
+    std::array<VkBuffer, MAX_FRAMES_IN_FLIGHT> hudBuffers{};
+    std::array<VkDeviceMemory, MAX_FRAMES_IN_FLIGHT> hudMemories{};
+    std::array<void *, MAX_FRAMES_IN_FLIGHT> hudMappedPtrs{};
+    uint32_t activeHudVertexCount = 0;
+    std::vector<DebugLineVertex> pendingHudVertices;
     std::array<float, 16> debugMvp{
         1.0f, 0.0f, 0.0f, 0.0f,
         0.0f, 1.0f, 0.0f, 0.0f,
@@ -103,6 +110,7 @@ private:
     void CreateRenderPass();
     void CreateDebugLineBuffer();
     void CreateDebugMeshBuffer();
+    void CreateHudBuffer();
     void CreateLinePipeline();
     void CreateFramebuffers();
     void CreateCommandPool();
@@ -119,6 +127,7 @@ public:
     void Init(HWND hwnd, HINSTANCE hInstance, uint32_t width, uint32_t height);
     void SetDebugLines(const std::vector<DebugLineVertex> &vertices, const std::array<float, 16> &mvp);
     void SetDebugMesh(const std::vector<DebugLineVertex> &vertices);
+    void SetHudVertices(const std::vector<DebugLineVertex> &vertices);
     void RecreateSwapChain(uint32_t width, uint32_t height);
     void DrawFrame(uint32_t width, uint32_t height, float skyR, float skyG, float skyB);
     void WaitIdle();

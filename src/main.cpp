@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "math/MathBase.hpp"
+#include "hub/Hud.hpp"
 #include "platform/Win32Window.hpp"
 #include "renderer/VulkanRenderer.hpp"
 #include "sim/FlightSim.hpp"
@@ -303,9 +304,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
     std::vector<DebugLineVertex> debugVerts;
     std::vector<DebugLineVertex> meshVerts;
+    std::vector<DebugLineVertex> hudVerts;
     std::array<float, 16> debugMvp{};
     debugVerts.reserve(512);
     meshVerts.reserve(300);
+    hudVerts.reserve(4096);
 
     std::cout << "[INFO] Modalita arcade: mouse per assetto, W accelera, S frena; M alterna la fisica, R reset\n"
               << "[INFO] Mirino neutro: centro orizzontale, 25% dall'alto\n";
@@ -476,8 +479,24 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
             double h = static_cast<double>(window.GetHeight());
             BuildDebugScene(sim.GetState(), w / std::max(1.0, h), debugVerts, debugMvp);
             BuildJetMesh(sim.GetState(), meshVerts);
+            const AircraftState &aircraft = sim.GetState();
+            HudData hudData{
+                aircraft.speed,
+                aircraft.altitude,
+                aircraft.mach,
+                aircraft.verticalSpeed,
+                aircraft.gForce,
+                aircraft.throttle,
+                aircraft.speedControlInput,
+                sim.IsArcadeMode()};
+            BuildHudVertices(
+                hudData,
+                static_cast<uint32_t>(window.GetWidth()),
+                static_cast<uint32_t>(window.GetHeight()),
+                hudVerts);
             renderer.SetDebugLines(debugVerts, debugMvp);
             renderer.SetDebugMesh(meshVerts);
+            renderer.SetHudVertices(hudVerts);
 
             float altFactor = static_cast<float>(std::clamp(sim.GetState().altitude / 20000.0, 0.0, 1.0));
             float r = 0.06f * (1.0f - altFactor) + 0.01f * altFactor;

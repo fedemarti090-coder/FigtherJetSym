@@ -90,6 +90,7 @@ void FlightSim::StepArcade(double fixedDt)
 {
     AdvanceOrientation(fixedDt);
 
+    const Vec3 previousVelocity = state.velocity;
     double speed = state.velocity.norma();
     if (state.speedControlInput > 0.0)
     {
@@ -111,6 +112,12 @@ void FlightSim::StepArcade(double fixedDt)
     Vec3 noseDir = state.orientation.rotate(Vec3{1.0, 0.0, 0.0}).normal();
     state.velocity = noseDir * speed;
     state.position += state.velocity * fixedDt;
+    if (fixedDt > 0.0)
+    {
+        Vec3 specificForce = (state.velocity - previousVelocity) / fixedDt;
+        specificForce.y += params.gravityMps2;
+        state.gForce = specificForce.norma() / params.gravityMps2;
+    }
     state.simTime += fixedDt;
     SyncDerivedTelemetry();
 }
@@ -240,6 +247,7 @@ void FlightSim::Step(double fixedDt)
     AdvanceOrientation(fixedDt);
 
     TransState y0{state.position, state.velocity};
+    const Vec3 previousVelocity = state.velocity;
 
     TransDeriv k1 = ComputeDerivatives(state.simTime, y0);
 
@@ -272,6 +280,13 @@ void FlightSim::Step(double fixedDt)
         {
             state.velocity.y = 0.0;
         }
+    }
+
+    if (fixedDt > 0.0)
+    {
+        Vec3 specificForce = (state.velocity - previousVelocity) / fixedDt;
+        specificForce.y += params.gravityMps2;
+        state.gForce = specificForce.norma() / params.gravityMps2;
     }
 
     state.simTime += fixedDt;

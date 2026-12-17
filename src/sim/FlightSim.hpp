@@ -43,6 +43,7 @@ struct AircraftState
     double altitude = 1500.0;
     double speed = 130.0;
     double verticalSpeed = 0.0;
+    double gForce = 1.0;
     double mach = 0.0;
     double dynamicPressure = 0.0;
     double liftForceN = 0.0;
